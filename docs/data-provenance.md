@@ -162,7 +162,12 @@ Chronological; each line names the section below that carries the detail.
   and the HDMI `trim=` swing are not comparable across gs24/gs25. The
   `edge_per` fade rule fires on 20 and 40 MHz rungs and at a higher SNR
   (24/24/26 dB by width) from gs25: `demotes_fade` counts across that
-  boundary measure different rules.
+  boundary measure different rules. Also from gs25 the GS's own NACK and
+  calibration frames (T_CAL_CMD, T_CAL_RESULT), heard back by a GS card,
+  stay out of that card's hardware-seq walk (they were counted as drone
+  frames): one landing ahead of the drone's mark could stall the card's
+  expected count for up to ~1.2 s, so per-card `loss_pct` read wrong for
+  that time in earlier recordings with NACK on or a calibration run.
 
 ## 2026-09-23 — `link.pre_fec_loss` scale break, twice
 

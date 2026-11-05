@@ -400,6 +400,54 @@ TEST(self_rc_frames_counted_but_never_tracked) {
   CHECK(rc_routed == 1);                           // still routed to the sink
 }
 
+// The GS's other uplink types are self frames too. A T_NACK carries the
+// GS's own seq counter, so on the card that hears it point-blank it jumped
+// the walk's high-water mark ahead of the drone's whenever the GS counter
+// sat up to 2047 ahead: every drone frame after it read as "behind" and
+// expected stopped for up to ~1.2 s while received kept climbing. Revert
+// (divert T_RCF/T_DISC only): seq_expected == 2 (10 plus the NACK's +1),
+// self_frames == 0.
+TEST(gs_nack_kept_out_of_the_seq_walk) {
+  Aggregator agg(vec_layers(), 512, 1);
+  int rc_routed = 0;
+  agg.set_rc_sink([&](uint8_t, const std::vector<uint8_t>&, uint64_t) { ++rc_routed; });
+  mabur::rc::Nack n;
+  n.counter = 3; n.n = 1; n.e[0].first_seq = 40;
+  std::vector<uint8_t> junk(20, 0);
+  agg.on_rx_body(msg(0, 10, true, junk));                        // drone
+  agg.on_rx_body(msg(0, 1500, true, mabur::rc::pack_nack(n)));   // GS counter, far ahead
+  agg.on_rx_body(msg(0, 11, true, junk));                        // drone
+  agg.on_rx_body(msg(0, 12, true, junk));                        // drone
+  const CardTrack& c = agg.card(0);
+  CHECK(c.self_frames == 1);
+  CHECK(c.seq_received == 3);
+  CHECK(c.seq_expected == 3);   // 10, 11, 12: nothing lost
+  CHECK(rc_routed == 1);        // still routed to the sink
+}
+
+// The calibration uplink is the GS's too (the drone only parses
+// T_CAL_CMD and T_CAL_RESULT): kept out of the walk like the NACK. Revert
+// (not diverted): seq_expected jumps with the GS counter, self_frames 0.
+TEST(gs_cal_frames_kept_out_of_the_seq_walk) {
+  Aggregator agg(vec_layers(), 512, 1);
+  agg.set_rc_sink([&](uint8_t, const std::vector<uint8_t>&, uint64_t) {});
+  mabur::rc::CalCmd cmd;
+  cmd.nonce = 7;
+  cmd.windows.resize(1);
+  mabur::rc::CalResult res;
+  res.nonce = 7;
+  std::vector<uint8_t> junk(20, 0);
+  agg.on_rx_body(msg(0, 10, true, junk));                              // drone
+  agg.on_rx_body(msg(0, 1500, true, mabur::rc::pack_cal_cmd(cmd)));     // GS
+  agg.on_rx_body(msg(0, 11, true, junk));                              // drone
+  agg.on_rx_body(msg(0, 1501, true, mabur::rc::pack_cal_result(res)));  // GS
+  agg.on_rx_body(msg(0, 12, true, junk));                              // drone
+  const CardTrack& c = agg.card(0);
+  CHECK(c.self_frames == 2);
+  CHECK(c.seq_received == 3);
+  CHECK(c.seq_expected == 3);
+}
+
 TEST(crc_fail_stays_out_of_classes) {
   Aggregator agg(vec_layers(), 512, 1);
   std::vector<uint8_t> junk(20, 0);

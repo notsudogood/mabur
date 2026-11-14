@@ -57,14 +57,15 @@ Bench record: `docs/findings/2026-10-10-slice-salvage.md`.
   `unsupported` passthrough.
 - Passthrough (the truncated contiguous prefix, what an unsalvaged AU
   carries) when: unsplit AU, no parameter sets yet, unsupported stream
-  (incl. a non-64-px CTB), I-slice picture, no complete slice to copy a
-  header from, or slice addresses that don't match `slice_rows`. A
-  contiguous-prefix fragment shorter than the first fragment's size, or
-  losing fragment 0 itself (the fragment size is unknown), both fall under
-  this geometry fallback, as does an SPS whose picture no HEVC level
-  allows (over 16 888 px a side or 35 651 584 luma samples):
-  `make_skip_slice()` sizes its work grid by the SPS and refuses those
-  before allocating. Each reason is a counter.
+  (incl. a non-64-px CTB, and an SPS whose picture no HEVC level allows:
+  over 16 888 px a side or 35 651 584 luma samples, refused by
+  `parse_sps()` before anything is sized or multiplied by it), I-slice
+  picture, no complete slice to copy a header from, or slice addresses that
+  don't match `slice_rows`. A contiguous-prefix fragment shorter than the
+  first fragment's size, or losing fragment 0 itself (the fragment size is
+  unknown), both fall under this geometry fallback. `make_skip_slice()`
+  refuses an over-level picture too, for an `Sps` that did not come through
+  the parser. Each reason is a counter.
 
 ## Consumers
 

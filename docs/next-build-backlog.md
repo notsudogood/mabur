@@ -3,7 +3,7 @@
 What the operator has agreed goes into the next GS (and drone) build, in
 order. Each item names its evidence. Remove an item when it ships.
 
-**gs25 (agreed 2026-12-04).** No wire change: pairs with the drones gs24 pairs with (d20, d21). The three player/link items are on in code and bundle (operator's choice); each has its own key to turn it off.
+**gs25 + d22 (agreed 2026-12-04).** No wire change: gs25 pairs with d20-d22, d22 with gs19 and gs21-gs25. The three player/link items are on in code and bundle (operator's choice); each has its own key to turn it off.
 
 | Change | Why | Counterpart |
 |---|---|---|
@@ -13,6 +13,7 @@ order. Each item names its evidence. Remove an item when it ships.
 | GS: the GS's own NACK and calibration frames stay out of each card's hardware-seq walk (Gilang b12b1d42, aggregator half; this tree has no T_MAV) | Gilang's session 0347: a NACK heard by the other card stalled its expected count for up to ~1.2 s (12 of 12 stalls right after a NACK). The walk feeds per-card `loss_pct` and the fade rule's card-loss leg | host test only here; the calibration types are this tree's addition, by the same reasoning |
 | Ihor f6aae91e + Gilang f14e1afb: `parse_sps` and the skip fill refuse a picture no HEVC level allows | a forged SPS (video bodies carry no key tag) asked the skip fill for 17 GB and ended the GS | host tests only. Ihor's other hardening commits (7debb57d, 3b886fa1, c8faa265, 8b9c5fff, 14c0ea75) are not in: his repository was not reachable from this build |
 | GS: the "REFUSING video ... upgrade maburd" line no longer fires at the first link loss of a current drone | it tested "no frame wire" while out of session too, with the last DiscAck's caps kept | none known |
+| d22 (drone, with gs25): the config refresh's clean-slate wipe records its epoch on an unedited `/etc/mabur.toml`; a config with neither epoch nor stamp takes the normal refresh (calibration carried) | the HiLink console showed `cp: '/rom/etc/mabur.toml' and '/etc/mabur.toml' are the same file` at every start; Mary flew `calibrated = false` after a finished calibration run. Test cases 12/13 reproduce it (hard link) and fail on the d21 script | host test only (GNU cp on a hard link stands in for busybox cp on overlayfs); a drone flashed with `sysupgrade -n` still loses its calibration with the overlay, as always |
 
 **gs21-gs24 + d21 (agreed 2026-11-03/04; gs20 was cancelled mid-build and folded into gs21; gs22 = gs21 + the display trim; gs23 = gs22 + its half-rate point, on by default, sink identified; gs24 = gs23 + the 10 MHz power-up fix).** No wire change: gs21-gs23 pair with d20 and d21, d21 with gs19 and gs21-gs23.
 

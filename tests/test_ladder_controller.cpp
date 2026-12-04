@@ -1675,7 +1675,7 @@ TEST(edge_per_needs_all_three) {
 
 TEST(edge_per_stays_off_narrower_rungs) {
   LadderCfg cfg = edge_cfg();
-  cfg.fade.edge_min_bw = 80;   // the bundle's value; kLadder is 20 MHz
+  cfg.fade.edge_min_bw = 80;   // kLadder is 20 MHz
   LadderController ctl(cfg);
   double t = 0;
   promote_to(ctl, t, 5);
@@ -1850,6 +1850,38 @@ TEST(mcs_cap_applies_to_the_fade_demote) {
   CHECK(ctl.last_event().reason == CtlReason::Fade);
   CHECK(ctl.last_event().detail.rfind("edge_per ", 0) == 0u);
   CHECK(ctl.last_event().detail.find(" mcs_cap skipped=1") != std::string::npos);
+}
+
+TEST(edge_per_edge_follows_the_rung_width) {
+  // The same 33 -> 25 dB fall with a card losing: under the 80 MHz edge
+  // (26), over the 40 and 20 MHz ones (22).
+  for (int top : {8, 6, 4}) {
+    LadderCfg cfg = width_cfg(false);
+    cfg.fade.mode = FadeCfg::Mode::EdgePer;
+    cfg.fade.edge_min_bw = 20;
+    cfg.fade.edge_snr_db_20 = 22.0;
+    cfg.fade.edge_snr_db_40 = 22.0;
+    cfg.fade.edge_snr_db_80 = 26.0;
+    LadderController ctl(cfg);
+    double t = 0;
+    promote_to(ctl, t, top);
+    edge_baseline(ctl, t, 33.0);
+    CHECK(edge_fires(ctl, t, 2000, 25.0, 0.05) == (top == 8 ? 1 : 0));
+    CHECK(ctl.rung() == (top == 8 ? 7 : top));
+  }
+}
+
+TEST(edge_snr_for_picks_the_width_band) {
+  FadeCfg f;
+  f.edge_snr_db_20 = 21.0;
+  f.edge_snr_db_40 = 23.0;
+  f.edge_snr_db_80 = 25.0;
+  CHECK(f.edge_snr_for(5) == 21.0);
+  CHECK(f.edge_snr_for(10) == 21.0);
+  CHECK(f.edge_snr_for(20) == 21.0);
+  CHECK(f.edge_snr_for(40) == 23.0);
+  CHECK(f.edge_snr_for(80) == 25.0);
+  CHECK(f.edge_snr_for(160) == 25.0);
 }
 
 TEST(mcs_cap_leaves_the_latency_guard_alone) {

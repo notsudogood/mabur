@@ -308,8 +308,10 @@ struct LinkCfg {
   // penalty_clear_on_climb and link.recover since the build after gs15
   // (operator's choice 2026-10-30, unflown), and down_mcs_cap since gs21
   // (flights 0019-0021), so a GS config written before those keys existed
-  // runs them too. LadderCfg's own defaults stay off for the controller's
-  // unit tests.
+  // runs them too. The edge_per rule's per-width edge (24/24/26 dB at
+  // 20/40/80 MHz) on every rung 20 MHz and wider since gs25 (flight 0035:
+  // at 22 dB, 80 MHz only, it never fired). LadderCfg's own defaults stay
+  // off for the controller's unit tests.
   LadderCfg ladder_cfg = [] {
     LadderCfg l{{{0, 2.0, 2.0},
                  {2, 1.0, 1.0},
@@ -320,6 +322,10 @@ struct LinkCfg {
     l.fast_fall_pre = 0.5;
     l.promote_lat_guard_ms = 100;
     l.fade.mode = FadeCfg::Mode::EdgePer;
+    l.fade.edge_snr_db_20 = 24.0;
+    l.fade.edge_snr_db_40 = 24.0;
+    l.fade.edge_snr_db_80 = 26.0;
+    l.fade.edge_min_bw = 20;
     l.fast_fall_resid = 0.2;
     l.penalty_clear_on_climb = true;
     l.down_mcs_cap = true;

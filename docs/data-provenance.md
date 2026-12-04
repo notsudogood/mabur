@@ -154,6 +154,15 @@ Chronological; each line names the section below that carries the detail.
   rung number. GS raw recordings carry `.osd`/`.srt`/`.link.srt` sidecars
   from this build on (none was ever written before) and split at arm and
   disarm, so one flight can be two or three files.
+- gs25 — `# reglog 6` appends `bx=` (burst-late frames kept out of the
+  allowance); reglog 5 rows end at the `act= trim=` fields. From gs25 the
+  allowance (`alw=`) leaves those frames out (`display.burst_exclude_ms`
+  8) and the phase lock pulls back at up to 2 ms/s
+  (`display.phase_catchup_mfps` 120), so `alw=`, `lslot=`, display holds
+  and the HDMI `trim=` swing are not comparable across gs24/gs25. The
+  `edge_per` fade rule fires on 20 and 40 MHz rungs and at a higher SNR
+  (24/24/26 dB by width) from gs25: `demotes_fade` counts across that
+  boundary measure different rules.
 
 ## 2026-09-23 — `link.pre_fec_loss` scale break, twice
 

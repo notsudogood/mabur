@@ -254,16 +254,21 @@ snr_db     = 6.0           # ...together with this SNR drop...
 trigger_ms = 300           # ...sustained this long
 min_rung   = 2             # never predict-step below this rung
 mode       = "edge_per"    # "edge_per" = step down when the SNR is falling (edge_dsnr_db below its recent
-                           # level) AND already near the edge (<= edge_snr_db) AND one GS card has started
-                           # losing its own packets (>= edge_card_loss_pct), on edge_min_bw MHz rungs only;
-                           # "rssi_snr" = the older rule above (rssi_db + snr_db). Replayed on flights
-                           # 0007/0008: warned before 3 of 5 video freezes (rssi_snr: 0), fewer false steps;
-                           # 5 freezes is no proof and the warning is short (0.1-0.6 s). On since the build
-                           # after gs15, unflown
+                           # level) AND already near the edge (<= edge_snr_db_<width> for the rung's width)
+                           # AND one GS card has started losing its own packets (>= edge_card_loss_pct), on
+                           # rungs at least edge_min_bw MHz wide; "rssi_snr" = the older rule above (rssi_db +
+                           # snr_db). Replayed on flights 0007/0008: warned before 3 of 5 video freezes
+                           # (rssi_snr: 0), fewer false steps; 5 freezes is no proof and the warning is short
+                           # (0.1-0.6 s). The per-width edges and every width since gs25: on flight 0035 a
+                           # single 22 dB edge, 80 MHz only, never fired -- the MCS4/80 step-downs came at
+                           # 25-27 dB. On MCS0-3/20 the 24 dB edge is well above where those rungs lose, so a
+                           # step there can be for nothing. Unflown at these values
 edge_dsnr_db       = 6.0
-edge_snr_db        = 22.0
+edge_snr_db_20     = 24.0  # rungs under 40 MHz
+edge_snr_db_40     = 24.0  # 40 MHz rungs
+edge_snr_db_80     = 26.0  # 80 MHz rungs
 edge_card_loss_pct = 2.0
-edge_min_bw        = 80
+edge_min_bw        = 20
 
 # Faster climb back after a dip: while the link is below the rung a dip took
 # it from and the signal (RSSI) is back within rssi_margin_db of where it

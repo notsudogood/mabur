@@ -1283,6 +1283,31 @@ TEST(link_fade_rejects_unknown_key_and_bad_ranges) {
   } catch (const std::exception&) {}
 }
 
+// The edge_per rule's edge is per rung width; the single edge_snr_db key it
+// replaced is gone, not aliased.
+TEST(link_fade_edge_is_per_width) {
+  const auto d = maburgs::load_config(write_tmp("[link]\n")).link.ladder_cfg.fade;
+  CHECK(d.edge_snr_db_20 == 24.0);
+  CHECK(d.edge_snr_db_40 == 24.0);
+  CHECK(d.edge_snr_db_80 == 26.0);
+  CHECK(d.edge_min_bw == 20);
+  const auto f = maburgs::load_config(write_tmp(
+                     "[link.fade]\nedge_snr_db_20 = 20.0\nedge_snr_db_40 = 21.0\n"
+                     "edge_snr_db_80 = 23.0\nedge_min_bw = 40\n"))
+                     .link.ladder_cfg.fade;
+  CHECK(f.edge_snr_for(20) == 20.0);
+  CHECK(f.edge_snr_for(40) == 21.0);
+  CHECK(f.edge_snr_for(80) == 23.0);
+  CHECK(f.edge_min_bw == 40);
+  bool threw = false;
+  try {
+    maburgs::load_config(write_tmp("[link.fade]\nedge_snr_db = 22.0\n"));
+  } catch (const std::exception&) {
+    threw = true;
+  }
+  CHECK(threw);
+}
+
 // --- link.rcf_slot_hold_ms (gs-uplink-self-blanking) ------------------------
 TEST(rcf_slot_hold_defaults_when_absent) {
   auto cfg = maburgs::load_config(write_tmp(""));

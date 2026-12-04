@@ -617,12 +617,15 @@ Three properties to know before reading a recording:
 
 **Edge rule (`link.fade.mode = "edge_per"`, the default).** `"rssi_snr"`
 is the rule above. `"edge_per"` replaces it with three
-conditions, all held `trigger_ms`, on rungs at least `edge_min_bw` (80) MHz
+conditions, all held `trigger_ms`, on rungs at least `edge_min_bw` (20) MHz
 wide:
 - the SNR delta (the same `dsnr`) reaches `edge_dsnr_db` (6): it is
   falling;
-- the SNR itself is at or under `edge_snr_db` (22): it is near the edge.
-  A fall from 38 to 30 dB costs nothing; 26 to 20 does;
+- the SNR itself is at or under the edge for the rung's width:
+  `edge_snr_db_20` (24) under 40 MHz, `edge_snr_db_40` (24) at 40,
+  `edge_snr_db_80` (26) at 80. It is near the edge. A fall from 38 to
+  30 dB costs nothing; 26 to 20 does. The edge is per width because the
+  same signal reads a higher SNR on a narrower rung;
 - the worse GS card's own packet loss, before the cards are combined,
   reaches `edge_card_loss_pct` (2): `LinkHealth::card_loss_max`, each
   card's hardware-sequence gaps over 200 ms. The combined stream stays
@@ -657,6 +660,19 @@ alone (worst card >= 10-20 %) warned of 1 of 5: it moves in the same 200 ms
 window as the combined loss, so it is a tie-breaker here, not a trigger. A
 card back from a scout dwell reads its whole absence as loss for a window;
 scouting is off on the 40/80 MHz rungs by default (`scout_fast_rungs`).
+
+The replay above ran with one 22 dB edge on 80 MHz rungs only. On flight
+0035 (one 8812EU link, 11 loss-driven step-downs) that rule never fired: the
+three MCS4/80 step-downs that followed an SNR fall came at 25-27 dB, so the
+SNR came under 22 only after the step. The per-width edges and the 20 MHz width gate follow from that
+flight. Against them: only two of its step-downs were on narrower rungs
+(loss onset 20.3 dB on a 40 MHz rung, 22.2 dB on a 20 MHz one); the best
+setting replayed there got ahead of 2 of the 11 steps, by under a second
+each; and the 24 dB edge sits far above where MCS0-3/20 lose packets, so on
+those rungs a fall to 24 dB with one card losing (a scout dwell can supply
+that leg on a 20 MHz rung) can step down one rung for nothing. A fade
+demote books no penalty, so the climb back is the normal clean-streak one.
+The per-width values are unflown.
 
 **RF labels.** `rf_snr_db`, `rf_evm_db` and `rf_rssi_dbm` come from ONE
 card, as a coherent snapshot. That card's per-card pooled sid0+sid1 track

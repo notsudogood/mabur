@@ -518,7 +518,7 @@ bool LadderController::update(const LinkHealth& h, double now_ms) {
     const bool over =
         measurable &&
         (edge ? wide_enough && fade_snr_.delta() >= cfg_.fade.edge_dsnr_db &&
-                    h.rf_snr_db <= cfg_.fade.edge_snr_db &&
+                    h.rf_snr_db <= cfg_.fade.edge_snr_for(op().bw) &&
                     h.card_loss_max * 100.0 >= cfg_.fade.edge_card_loss_pct
               : fade_rssi_.delta() >= cfg_.fade.rssi_db &&
                     fade_snr_.delta() >= cfg_.fade.snr_db);

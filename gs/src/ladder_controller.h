@@ -66,11 +66,17 @@ struct FadeCfg {
   //   RssiSnr: the joint RSSI + SNR drop above (rssi_db, snr_db).
   //   EdgePer: three conditions, all held trigger_ms: the SNR has fallen
   //     edge_dsnr_db below its baseline (the same delta as snr_db reads),
-  //     it is already at or under edge_snr_db (near the rung's edge: a drop
-  //     from 38 to 30 dB costs nothing, 26 to 20 does), and the worse
-  //     card's own packet loss, before the cards are combined
-  //     (LinkHealth::card_loss_max), is at least edge_card_loss_pct. Only
-  //     on rungs at least edge_min_bw MHz wide. Replayed on two flights
+  //     it is already at or under the edge SNR for the rung's width
+  //     (edge_snr_for(bw): near the rung's edge -- a drop from 38 to 30 dB
+  //     costs nothing, 26 to 20 does), and the worse card's own packet
+  //     loss, before the cards are combined (LinkHealth::card_loss_max), is
+  //     at least edge_card_loss_pct. Only on rungs at least edge_min_bw MHz
+  //     wide. The edge is per width because the same signal reads a higher
+  //     SNR on a narrower rung: on one 8812EU link (flight 0035) the MCS4/80
+  //     step-downs that followed an SNR fall came at 25-27 dB but the one
+  //     40 MHz and one 20 MHz step-down at 20-22 dB, so a single 22 dB edge
+  //     came true on the 80 MHz rungs only after the loss-driven step had
+  //     fired. Replayed on two flights
   //     (2026-10-30, logs 0007/0008): warned ahead of 3 of the 5 video
   //     freezes against 1 for RssiSnr, with fewer false steps (0.7 and
   //     2.3/min against 1.8 and 2.9) -- but 5 freezes is no proof, the
@@ -80,9 +86,14 @@ struct FadeCfg {
   enum class Mode { RssiSnr, EdgePer };
   Mode mode = Mode::RssiSnr;
   double edge_dsnr_db = 6.0;
-  double edge_snr_db = 22.0;
+  double edge_snr_db_20 = 22.0;  // rungs under 40 MHz wide
+  double edge_snr_db_40 = 22.0;  // 40 MHz rungs
+  double edge_snr_db_80 = 22.0;  // 80 MHz rungs
   double edge_card_loss_pct = 2.0;
   int edge_min_bw = 80;
+  double edge_snr_for(int bw) const {
+    return bw >= 80 ? edge_snr_db_80 : bw >= 40 ? edge_snr_db_40 : edge_snr_db_20;
+  }
 };
 
 // Faster climb back after a dip (link.recover). A loss-driven step down

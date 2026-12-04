@@ -601,7 +601,8 @@ Config load_config(const std::string& path, std::vector<std::string>* defaulted,
       check_keys(fj, "link.fade",
                  {"cascade", "predict", "hold_ms", "confirm_ms", "rssi_db",
                   "snr_db", "trigger_ms", "min_rung", "mode", "edge_dsnr_db",
-                  "edge_snr_db", "edge_card_loss_pct", "edge_min_bw"});
+                  "edge_snr_db_20", "edge_snr_db_40", "edge_snr_db_80",
+                  "edge_card_loss_pct", "edge_min_bw"});
       auto& fc = lc.fade;
       fc.cascade = get_bool(fj, "cascade", fc.cascade, "link.fade");
       fc.predict = get_bool(fj, "predict", fc.predict, "link.fade");
@@ -620,7 +621,12 @@ Config load_config(const std::string& path, std::vector<std::string>* defaulted,
       else
         fail("link.fade.mode", "\"" + mode + "\" (want \"rssi_snr\" or \"edge_per\")");
       fc.edge_dsnr_db = get_num(fj, "edge_dsnr_db", fc.edge_dsnr_db, 0.5, 40.0, "link.fade");
-      fc.edge_snr_db = get_num(fj, "edge_snr_db", fc.edge_snr_db, 0.0, 60.0, "link.fade");
+      fc.edge_snr_db_20 =
+          get_num(fj, "edge_snr_db_20", fc.edge_snr_db_20, 0.0, 60.0, "link.fade");
+      fc.edge_snr_db_40 =
+          get_num(fj, "edge_snr_db_40", fc.edge_snr_db_40, 0.0, 60.0, "link.fade");
+      fc.edge_snr_db_80 =
+          get_num(fj, "edge_snr_db_80", fc.edge_snr_db_80, 0.0, 60.0, "link.fade");
       fc.edge_card_loss_pct =
           get_num(fj, "edge_card_loss_pct", fc.edge_card_loss_pct, 0.0, 100.0, "link.fade");
       fc.edge_min_bw = static_cast<int>(get_int(fj, "edge_min_bw", fc.edge_min_bw, 10, 80, "link.fade"));

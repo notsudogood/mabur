@@ -13,8 +13,9 @@ namespace mabur::hevc {
 // switch salvage off rather than risk a wrong header.
 enum class PsStatus { kNone, kOk, kMalformed, kUnsupported };
 
-// Level 6.2 of H.265 (Table A.8): MaxLumaPs, and the longest side it
-// permits, sqrt(8 * MaxLumaPs). No HEVC level allows a larger picture.
+// HEVC's highest level (6.2): the most luma samples a picture may hold,
+// and the longest side that allows, sqrt(8 * that). No HEVC level allows a
+// larger picture.
 constexpr uint64_t kMaxLumaPs = 35'651'584;
 constexpr uint32_t kMaxPicSide = 16'888;
 

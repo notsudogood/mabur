@@ -1570,8 +1570,13 @@ static int run_radio(const maburgs::Config& cfg) {
     // pairing the rendezvous started in SESSION, so gating on in_session
     // alone printed this at every
     // startup — telling the operator to upgrade a maburd that was fine, seconds
-    // before the tail came up anyway (caught on the rig).
-    if (vrx.peer_acked() && !fw && !refused_peer) {
+    // before the tail came up anyway (caught on the rig). It reads the
+    // caps themselves, in a session: `fw` is also false whenever the
+    // session drops, and peer_acked()/peer_caps() keep the last DiscAck's
+    // values, so testing !fw printed this at the first link loss of a
+    // drone that does advertise it.
+    if (in_session && vrx.peer_acked() &&
+        !(vrx.peer_caps() & mabur::rc::CAP_FRAME_WIRE) && !refused_peer) {
       refused_peer = true;  // once per run: this cannot fix itself mid-session
       std::fprintf(stderr,
                    "maburgs: REFUSING video: peer session did not advertise "

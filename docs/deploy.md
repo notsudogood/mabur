@@ -135,6 +135,15 @@ image's default:
   ignored and removed. Old copies are kept as for a refresh. Never touched:
   the link key, network settings, the GS's `wifi.toml`. Epoch 2026-10-30
   (d17 / gs16) wipes every config on that flash, at the operator's request.
+  On the drone, a config with neither an epoch nor a stamp
+  (`/etc/mabur.toml.image`) is no older image's: a fresh overlay
+  (`sysupgrade -n`), or one d17-d21 left without either. It takes the
+  normal refresh above, calibration carried, not the clean slate. On d17-d21
+  the wipe never recorded its epoch on an unedited config: the drone's 4.9
+  overlayfs reports an untouched `/etc/mabur.toml` as the `/rom` file
+  itself, so the copy failed ("are the same file") and the wipe ran again
+  at every start, taking the first edit after a flash (a calibration) at
+  the next boot. Fixed in d22.
 
 Tests: `tests/integration/drone_config_refresh.sh` here, and
 `tests/config-refresh.test.sh` in sbc-groundstations. The code defaults

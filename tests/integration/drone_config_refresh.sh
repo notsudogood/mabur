@@ -110,4 +110,39 @@ sed -i -e 's/channels = \[44\]/channels = [48]/' -e 's/^fps        = 60/fps     
 sed -i 's/channels = \[44\]/channels = [149]/' "$T/mabur.toml"
 MABUR_DAEMON=$T/maburd-ok run
 cmp -s "$T/rom.toml" "$T/mabur.toml" || { diff "$T/rom.toml" "$T/mabur.toml"; fail "default picture was carried"; }
+# 12. The image's own file. On the drone's 4.9 overlayfs an unedited
+# /etc/mabur.toml reports the /rom file's inode, so cp refuses ("are the
+# same file"); a hard link does the same here. Fresh overlay: no epoch, no
+# stamp. The epoch must be recorded anyway, and the first edit (sed -i
+# writes a new file, as an overlay write copies up) must survive.
+rm -f "$T/epoch" "$T/mabur.toml.image" "$T/mabur.toml"
+ln "$T/rom.toml" "$T/mabur.toml"
+n_before=$(ls "$T"/mabur.toml.old* | wc -l)
+run
+[ -s "$T/epoch" ] || fail "same-file: epoch not recorded"
+cmp -s "$T/rom.toml" "$T/mabur.toml.image" || fail "same-file: no stamp"
+[ "$(ls "$T"/mabur.toml.old* | wc -l)" = "$n_before" ] || fail "same-file: backed up an unedited file"
+sed -i 's/^channels = .*/channels = [161]/' "$T/mabur.toml"
+run
+grep -q 'channels = \[161\]' "$T/mabur.toml" || fail "same-file: the first edit was wiped"
+# ...and the wipe itself, with the epoch gone but a stamp there (an older
+# image's drone), also records it when the file is the image's.
+rm -f "$T/epoch" "$T/mabur.toml"; ln "$T/rom.toml" "$T/mabur.toml"
+run
+[ -s "$T/epoch" ] || fail "same-file wipe: epoch not recorded"
+tail -1 "$T/mabur-config.log" | grep -q FAILED && fail "same-file wipe reported a failure"
+# 13. A drone the bug left without epoch or stamp, calibrated since its
+# flash, taking a new image: the normal refresh (calibration carried), not
+# the clean slate.
+rm -f "$T/epoch" "$T/mabur.toml.image" "$T/mabur.toml"
+printf '[radio]\nchannels = [36, 100, 116, 132]\npower_mode = "none"\nrate_walls_rel = [63, 63, 62, 45, 22, 6, 9, 5]\nlegacy_wall_rel = 63\nwall_margin_db  = 1.0\n' > "$T/rom.toml"
+cp "$T/rom.toml" "$T/mabur.toml"
+sed -i -e 's/power_mode = "none"/power_mode = "offset"/' -e 's/rate_walls_rel = .*/rate_walls_rel = [60, 60, 59, 40, 20, 5, 8, 4]/' "$T/mabur.toml"
+sed -i 's/36, 100/36, 104/' "$T/rom.toml"
+run
+grep -q 'power_mode = "offset"' "$T/mabur.toml" || fail "stranded: calibration dropped"
+grep -q 'rate_walls_rel = \[60, 60, 59, 40, 20, 5, 8, 4\]' "$T/mabur.toml" || fail "stranded: walls dropped"
+grep -q 'channels = \[36, 104, 116, 132\]' "$T/mabur.toml" || fail "stranded: not the new default"
+[ -s "$T/epoch" ] || fail "stranded: epoch not recorded"
+tail -1 "$T/mabur-config.log" | grep -q 'clean slate' && fail "stranded: took the clean slate"
 echo "drone config refresh: OK"

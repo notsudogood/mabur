@@ -93,7 +93,18 @@ wipe_config() {
   if [ -f "$KEEP" ]; then
     mv "$KEEP" "$BACKUP_DIR/mabur.keep.old" && what="$what; $KEEP removed"
   fi
-  cp "$IMAGE_CONF" "$CONF" && cp "$IMAGE_CONF" "$STAMP" && echo "$CONFIG_EPOCH" > "$EPOCH_FILE"
+  # Copy only when the content differs. An unedited $CONF on the overlay
+  # can be the image's own file: OpenIPC's 4.9 overlayfs reports the lower
+  # inode until a write copies it up, so cp refuses ("are the same file"),
+  # and when that failure skipped the epoch this wipe re-ran at every start
+  # and took the first edit after a flash (a calibration) with it. The epoch
+  # is recorded once $CONF holds the image default, however it got there.
+  same "$IMAGE_CONF" "$CONF" || cp "$IMAGE_CONF" "$CONF"
+  if same "$IMAGE_CONF" "$CONF" && cp "$IMAGE_CONF" "$STAMP"; then
+    echo "$CONFIG_EPOCH" > "$EPOCH_FILE"
+  else
+    what="$what; FAILED, retried at the next start"
+  fi
   echo "mabur config: $CONF $what"
   echo "$(date) $CONF $what" >> "$BACKUP_DIR/mabur-config.log"
 }
@@ -133,6 +144,13 @@ merge_carry() {
 
 refresh_config() {
   [ -f "$IMAGE_CONF" ] || return 0              # no image copy (bench host): nothing to do
+  # No epoch and no stamp is no older image's config: a fresh overlay, or
+  # one the same-file failure above left without either. Its edits (a
+  # calibration made since the flash) take the normal refresh below, which
+  # carries the calibration, not the clean slate, which would drop it.
+  if [ ! -f "$EPOCH_FILE" ] && [ ! -f "$STAMP" ]; then
+    echo "$CONFIG_EPOCH" > "$EPOCH_FILE"
+  fi
   if [ "$(cat "$EPOCH_FILE" 2>/dev/null)" != "$CONFIG_EPOCH" ]; then
     wipe_config
     return 0

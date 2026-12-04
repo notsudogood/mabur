@@ -117,7 +117,9 @@ void PhaseLock::close_window(uint64_t now_us) {
       break;
   }
   if (state_ == State::Acquiring || state_ == State::Locked) {
-    const double lim = state_ == State::Locked ? kCorrLockMfps : kCorrAcqMfps;
+    const double lim = state_ != State::Locked                ? catch_up_mfps_
+                       : (catch_up_locked_ && ae > kLockInMs) ? catch_up_mfps_
+                                                              : kCorrLockMfps;
     const double corr = std::clamp(kKpMfpsPerMs * err_ms_, -lim, lim);
     const double r = static_cast<double>(kRangeMfps);
     offset_ = static_cast<int32_t>(std::lround(std::clamp(centre_ - corr, -r, r)));

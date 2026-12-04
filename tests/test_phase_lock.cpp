@@ -1,6 +1,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <deque>
 #include <utility>
@@ -64,6 +65,7 @@ struct RunResult {
   PhaseLock::State final_state = PhaseLock::State::Waiting;
   int32_t final_offset = 0;
   double final_centre = 0.0;
+  double settle_s = -1.0;     // last |true margin - target| > 1 ms after the jump, s after it
 };
 
 // Margin plant: each capture moves `want` by the sensor's period while the
@@ -75,11 +77,14 @@ struct RunResult {
 // stretches the sensor's own line rate (e.g. auto-exposure), not a steering
 // offset, by 70/60000 from that time on -- a disturbance the lock has to
 // absorb rather than cause; the 30 s after it are likewise not scored.
+// catch_up_mfps / catch_up_locked are the lock's own knobs (defaults = the
+// shipped ones; 60 / false = the slew it had before them).
 RunResult run(double panel_us, double seconds, double margin0_us, int frame_div = 1,
               double jump_at_s = -1.0, double jump_us = 0.0, double noise_us = 300.0,
               double neutral_step_at_s = -1.0, const Sensor& sensor = kSensor60,
-              double source_hz = 0.0) {
-  PhaseLock lock(kTargetUs / 1000.0);
+              double source_hz = 0.0, double catch_up_mfps = PhaseLock::kCorrCatchUpMfps,
+              bool catch_up_locked = true) {
+  PhaseLock lock(kTargetUs / 1000.0, catch_up_mfps, catch_up_locked);
   (void)source_hz;
   RunResult r;
   std::deque<std::pair<double, int32_t>> cmd;
@@ -113,6 +118,9 @@ RunResult run(double panel_us, double seconds, double margin0_us, int frame_div 
                            ts <= neutral_step_at_s + 30.0);
     if (r.locked_at_s >= 0 && ts > r.locked_at_s + 5.0 && !excluded)
       r.worst_us = std::max(r.worst_us, std::fabs(wrapped(m - kTargetUs, panel_us)));
+    if (jump_at_s >= 0 && ts >= jump_at_s &&
+        std::fabs(wrapped(m - kTargetUs, panel_us)) > 1'000.0)
+      r.settle_s = ts - jump_at_s;
   }
   r.final_state = lock.state();
   r.final_offset = lock.offset_mfps();
@@ -195,6 +203,48 @@ TEST(rides_out_an_allowance_jump) {
   const RunResult r = run(kPanel60, 200, 12'000, 1, /*jump_at_s=*/100.0, /*jump_us=*/3'000.0);
   CHECK(r.final_state == PhaseLock::State::Locked);
   CHECK(r.worst_us <= 1'000.0);
+}
+
+// The display hold behind flight 0035's lag: an allowance jump leaves every
+// frame just past its refresh until the lock pulls the margin back. The
+// catch-up slew (display.phase_catchup_mfps 120, phase_catchup_locked) ends
+// that sooner than the old fixed slew (60 acquiring, 20 once locked) without
+// costing the hold afterwards. One run is not a measurement: the state the
+// jump finds the loop in moves a single settle time by a second or more
+// either way (one 3 ms case settles in 5.1 s with the catch-up, 2.4 s
+// without), so this compares over 60 starts. What it buys: a shorter tail
+// at every jump size, and a shorter median once the jump knocks the lock
+// out (past ~3.5 ms). Against it: around 3 ms, where the lock usually
+// holds, the median does not improve (it can come out a little worse), so
+// that is not checked. The plant is the sensor actuator, with no
+// trim_max_ppm clamp: on the display actuator a trim already at its bound
+// gains nothing in that direction.
+TEST(catch_up_settles_an_allowance_jump_sooner) {
+  for (double jump : {2'500.0, 3'000.0, 3'500.0, 5'000.0, -3'000.0, -5'000.0}) {
+    std::vector<double> slow, fast;
+    for (double m0 = 9'000.0; m0 <= 15'000.0; m0 += 650.0) {
+      for (double at : {100.0, 100.23, 100.51, 100.77, 101.1, 101.4}) {
+        const RunResult s = run(kPanel60, 140, m0, 1, at, jump, 300.0, -1.0, kSensor60, 0.0,
+                                60.0, false);
+        const RunResult f = run(kPanel60, 140, m0, 1, at, jump);
+        CHECK(s.settle_s >= 0 && f.settle_s >= 0);
+        CHECK(f.final_state == PhaseLock::State::Locked);
+        CHECK(f.worst_us <= 1'000.0);
+        slow.push_back(s.settle_s);
+        fast.push_back(f.settle_s);
+      }
+    }
+    std::sort(slow.begin(), slow.end());
+    std::sort(fast.begin(), fast.end());
+    const size_t p90 = (9 * slow.size()) / 10;
+    const double ms = slow[slow.size() / 2], mf = fast[fast.size() / 2];
+    std::fprintf(stderr, "  jump %+.0f us: settled median/p90/worst %.1f/%.1f/%.1f s (old slew) "
+                 "vs %.1f/%.1f/%.1f s (catch-up)\n", jump, ms, slow[p90], slow.back(), mf,
+                 fast[p90], fast.back());
+    CHECK(fast[p90] <= slow[p90]);
+    CHECK(fast.back() <= slow.back());
+    if (std::fabs(jump) >= 3'500.0) CHECK(mf < 0.85 * ms);
+  }
 }
 
 TEST(rides_out_a_neutral_rate_step) {

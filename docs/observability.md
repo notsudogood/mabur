@@ -644,7 +644,7 @@ vsync-paced two-plane commit), `0x02` `PAGE_FLIP_ASYNC` was set, `0x04`
 parked, `0x08` the commit failed, `0x10` a blocking modeset commit.
 `framelog 2` and earlier rows end at `exact`.
 
-### `reg.log` (`# reglog 5`)
+### `reg.log` (`# reglog 6`)
 
 The 1 Hz `regulator:` line ("Regulator line" below), written by the same
 follow-the-marker writer as `lat.log`: `<mono_us> regulator: held= ...`.
@@ -654,7 +654,10 @@ instead, and zero with none running); difference adjacent rows for the
 per-second rate (the `present=`, `rlate=` and `hand=` windows are per line
 already). It exists because `pend`/`pdrop`/`heals` are the presenter's
 side of a missed latch, and `/tmp/maburplay.log` does not outlive a
-power-off. reglog 5 appends what the phase lock moves and the display
+power-off. reglog 6 appends `bx=`, the complete frames the regulator kept
+out of its lateness window as burst-late (`display.burst_exclude_ms`,
+cumulative; only with the regulator on); reglog 5 rows end at the
+phase-lock actuator: what the phase lock moves and the display
 trim in force, `act=<sensor|display> trim=<ppm>`, plus `trim_sat=1` while
 that trim sits at `display.trim_max_ppm` (docs/phase-lock.md "Display
 actuator"); reglog 4 rows end at the burned recorder's counters `burn_in=
@@ -725,7 +728,7 @@ directory): `held= late= replaced= disconts= hold_ema=
 present_jitter= vsync= skips= fallback= pend= heals= pdrop= chained= chain=
 chain_max= chains= cuts= alw= lslot= lock= lerr= loff= lctr= present= acq=
 req= ioctl= rlate= hand= rt= flushes= recstarts= burn_in= burn_enc=
-burn_drop=` (`regulator: off present_jitter= rlate= hand= rt= flushes=
+burn_drop= act= trim= [trim_sat=1] bx=` (`regulator: off present_jitter= rlate= hand= rt= flushes=
 recstarts= burn_in= burn_enc= burn_drop=` with `display.regulate_ms = 0`;
 `present=` through `ioctl=` only with a display).
 
@@ -849,7 +852,17 @@ against it, not against the housekeeping loop that prints the line.
   than against the pts anchor, whose floor snaps down on one fast frame
   and would shift every later sample. The floor is its p1 over the last
   600 frames (~10 s), `alw` is p99 − p1 + 1 ms capped at `sched_cap_ms`,
-  and salvaged AUs stay out of the window. A late-tail frame within `alw`
+  and salvaged AUs stay out of the window, as do complete frames more than
+  `display.burst_exclude_ms` (8) later than the median of the last 120
+  transits (`bx=` counts them, cumulative): a burst of late frames would
+  otherwise lift `alw` for the window's ~10 s and hold every frame a
+  refresh late until the phase lock catches up (docs/phase-lock.md
+  "Catch-up"). The median includes the frames it kept out, so a lasting
+  step in delivery time is admitted again within about a second. In a
+  replay of flight 0035 it about halved the allowance jump (+2.5 ms instead
+  of +5); against it, `alw` no longer covers those frames, so each is a
+  `lslot` miss rather than a held slot, and a link whose normal spread has
+  a long tail over 8 ms loses some of it from the allowance. A late-tail frame within `alw`
   keeps its slot, so in the phases where frames arrive near the latch the
   repeat/skip judder (OSD LAT p99 a refresh above p50) becomes one extra
   refresh on every frame instead (p50 meets p99). `lslot` counts frames

@@ -107,6 +107,11 @@ uint64_t FrameRegulator::late_slot_count() const {
   return late_slot_;
 }
 
+uint64_t FrameRegulator::burst_excluded() const {
+  std::lock_guard<PiMutex> lock(mu_);
+  return burst_.excluded();
+}
+
 bool FrameRegulator::servo_locked() const {
   std::lock_guard<PiMutex> lock(mu_);
   return servo_now_;
@@ -366,11 +371,13 @@ void FrameRegulator::heal_slip() {
 // allowance, allowance = spread + 1 ms capped at sched_cap_us_. A frame
 // later than that slot loses it and goes down the arrival path; the next
 // on-time frame claims the same vblank and wins it (freshest wins), so one
-// late frame costs one hitch and no chain.
+// late frame costs one hitch and no chain. Incomplete frames (loss) and
+// burst-late ones (burst_filter.h) are placed the same way but stay out of
+// the window: neither is clean-link spread.
 bool FrameRegulator::capture_slot(uint64_t pts64, uint32_t pts32, uint64_t arrival_us,
                                   CaptureSlot* s) {
   const int64_t transit = static_cast<int64_t>(arrival_us) - static_cast<int64_t>(pts64);
-  if (!was_incomplete(pts32)) win_.add(transit);
+  if (!was_incomplete(pts32) && burst_.admit(transit)) win_.add(transit);
   if (win_.empty()) return false;
   const int64_t floor_us = win_.lo();
   int64_t allow = win_.hi() - floor_us + 1000;

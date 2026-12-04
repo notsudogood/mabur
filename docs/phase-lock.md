@@ -28,8 +28,13 @@ slot. The evidence is `docs/findings/2026-10-17-phase-lock-spike.md` and
      D mfps at ~60 fps moves the phase D/60000 s per s); windows whose fit
      residual exceeds 1 ms RMS give no slope;
    - `centre` = EMA of n (α 0.3), the offset sent = centre − 30 mfps per
-     ms of error, the correction clamped to ±60 mfps while acquiring and
-     ±20 while locked, the whole clamped to ±200 mfps.
+     ms of error, the correction clamped to ±`display.phase_catchup_mfps`
+     (120: 2 ms of phase per second) while acquiring, and while locked to
+     the same once |error| is over 1 ms (`display.phase_catchup_locked`,
+     true) or ±20 within it, the whole clamped to ±200 mfps. Before gs25
+     the clamps were ±60 acquiring and ±20 whenever locked.
+   The catch-up clamp is what ends a display hold after an allowance jump
+   (below, "Catch-up"). 
    The sensor only takes whole lines, so near lock the line count toggles
    between neighbours.
 3. **maburgs forwards.** maburplay sends `phase <mfps>` to RecControl
@@ -48,13 +53,46 @@ slot. The evidence is `docs/findings/2026-10-17-phase-lock-spike.md` and
 | state | entered when | offset | placement |
 |---|---|---|---|
 | wait | start; 2 s without a non-empty window; a pts discontinuity (centre and offset reset to 0) | held | arrival |
-| acq | the first non-empty window after wait; lock lost | centre − clamp(30·e, ±60) | arrival |
-| lock | \|e\| < 1 ms for 3 coherent windows | centre − clamp(30·e, ±20) | capture |
+| acq | the first non-empty window after wait; lock lost | centre − clamp(30·e, ±C) | arrival |
+| lock | \|e\| < 1 ms for 3 coherent windows | centre − clamp(30·e, ±C) past 1 ms, ±20 within | capture |
 | oor | acquiring for 60 s without locking | 0 (the drone runs on its trim) | arrival |
 
-lock → acq after 2 windows with \|e\| > 3 ms or incoherent. oor → wait
-after 60 s. An unreachable panel (50 Hz, 59 Hz) never produces a coherent
-window and ends in oor.
+C is `display.phase_catchup_mfps` (120). With `phase_catchup_locked =
+false` a locked loop keeps ±20 at any error. lock → acq after 2 windows
+with \|e\| > 3 ms or incoherent. oor → wait after 60 s. An unreachable
+panel (50 Hz, 59 Hz) never produces a coherent window and ends in oor.
+
+### Catch-up
+
+An allowance jump (a burst of late frames widening the regulator's
+lateness window, `docs/observability.md` "Regulator line") moves every
+frame's capture-time slot later at once. Until the lock has pulled the
+phase back, frames land just past their refresh and the stream runs one
+refresh late: a display hold. On flight 0035 two such holds lasted 3 and
+5 s. The catch-up clamp bounds how fast the lock pulls back: 120 mfps is
+2 ms of phase per second, against 1 (acquiring) and 1/3 (locked) before
+gs25.
+
+`tests/test_phase_lock.cpp` `catch_up_settles_an_allowance_jump_sooner`
+replays a jump from 60 starting states (sensor actuator, 300 µs margin
+noise) and times how long |e| stays over 1 ms, old clamps vs catch-up:
+
+| jump | median, s | p90, s | worst, s |
+|---|---|---|---|
+| +2.5 ms | 4.3 → 2.3 | 6.7 → 5.4 | 8.3 → 5.7 |
+| +3 ms | 5.1 → 4.8 | 8.7 → 5.9 | 9.2 → 6.2 |
+| −3 ms | 4.4 → 5.0 | 10.8 → 6.3 | 12.0 → 6.7 |
+| +5 ms | 5.8 → 3.4 | 6.2 → 3.9 | 6.5 → 4.3 |
+
+Against it: around 3 ms, where the lock usually stays locked, the median
+does not improve and at −3 ms is worse; the win there is the tail. The
+jump itself corrupts the centre for a window (the step reads as a slope),
+and the faster pull overshoots on that in some starts. The model has no
+`trim_max_ppm` clamp: on the display actuator, a trim already at its bound
+(flight 0035 saturated at ±2000 ppm) gains nothing in that direction, and
+the goggles have only been seen steady at −70 to −300 ppm, so a larger
+trim swing is untested on them. `display.burst_exclude_ms` attacks the
+same hold from the other side, by keeping the jump smaller.
 
 ## Rate mismatch
 
@@ -101,8 +139,11 @@ goes in before its config -- an older binary exits on the new
 ## Configuration
 
 `maburplay.toml` `[display]`: `phase_lock` (code false, bundle true),
-`phase_margin_ms` (code and bundle 4, range 1-10), `sched_cap_ms` (bundle
-16; with the lock on, capture placement runs only while locked).
+`phase_margin_ms` (code and bundle 4, range 1-10), `phase_catchup_mfps`
+(code and bundle 120, range 20-240; 60 is the pre-gs25 acquire clamp),
+`phase_catchup_locked` (code and bundle true), `sched_cap_ms` (bundle
+16; with the lock on, capture placement runs only while locked),
+`burst_exclude_ms` (code and bundle 8, range 0-50; 0 = off).
 `vsync_lead_ms` (code and bundle 5) is the release's lead before the
 vblank, the only one -- recording runs under the same lead as live view.
 It covers the release thread's wake lateness (`reg.log` `rlate=`), the
@@ -287,12 +328,13 @@ each frame on the spot.
 
 ## Observability
 
-- `reg.log` (`# reglog 5`) regulator line: `lock=<off|wait|acq|lock|oor>
+- `reg.log` (`# reglog 6`) regulator line: `lock=<off|wait|acq|lock|oor>
   lerr=<ms>ms loff=<mfps> lctr=<mfps>`, the release thread's
   `rlate= hand= rt= flushes= recstarts=`, the burned recorder's
   `burn_in= burn_enc= burn_drop=`, and `act=<sensor|display> trim=<ppm>`
-  (plus `trim_sat=1` while the display trim is at its bound)
-  (docs/observability.md "Regulator line").
+  (plus `trim_sat=1` while the display trim is at its bound), and `bx=`,
+  the complete frames kept out of the allowance as burst-late
+  (`display.burst_exclude_ms`) (docs/observability.md "Regulator line").
 - maburplay stderr: `maburplay: display sink: ...` once per presenter
   init (start and each hotplug), whatever the actuator.
 - maburplay stderr: `maburplay: phase lock actuator: display|sensor -- ...`

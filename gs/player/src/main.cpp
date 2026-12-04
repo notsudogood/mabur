@@ -749,7 +749,8 @@ int main(int argc, char** argv) {
                                       cfg.display.vsync_lock,
                                       cfg.display.vsync_lead_ms,
                                       cfg.display.chain_budget,
-                                      cfg.display.sched_cap_ms);
+                                      cfg.display.sched_cap_ms,
+                                      cfg.display.burst_exclude_ms);
   // The burned DVR's hook on the flip (recorder_tap.h): both flip-sink
   // closures end in tap.on_flip(), on the release thread. Declared ahead of
   // the presenter for the same reason as the regulator, and so it outlives
@@ -762,7 +763,9 @@ int main(int argc, char** argv) {
   // while it holds.
   std::unique_ptr<maburplay::PhaseLock> phase_lock;
   if (cfg.display.phase_lock) {
-    phase_lock = std::make_unique<maburplay::PhaseLock>(cfg.display.phase_margin_ms);
+    phase_lock = std::make_unique<maburplay::PhaseLock>(cfg.display.phase_margin_ms,
+                                                        cfg.display.phase_catchup_mfps,
+                                                        cfg.display.phase_catchup_locked);
     regulator.set_phase_lock_mode(true);
   }
   uint64_t phase_disconts_seen = 0;
@@ -1263,6 +1266,13 @@ int main(int argc, char** argv) {
       std::snprintf(line + used, sizeof(line) - used, " act=%s trim=%.0f%s",
                     disp ? "display" : "sensor", disp ? hdmi_trim->applied_ppm() : 0.0,
                     disp && hdmi_trim->saturated() ? " trim_sat=1" : "");
+    }
+    if (regulator.enabled()) {
+      // reglog 6: complete frames kept out of the allowance's lateness
+      // window as burst-late (display.burst_exclude_ms), cumulative.
+      const size_t used = std::strlen(line);
+      std::snprintf(line + used, sizeof(line) - used, " bx=%llu",
+                    static_cast<unsigned long long>(regulator.burst_excluded()));
     }
     std::fprintf(stderr, "%s\n", line);
     reg_log.write(mono_us(), line);

@@ -74,8 +74,15 @@ vsync_lead_ms = 5          # hand a frame to the display this long before the re
 chain_budget  = 0          # 0 = never drop a frame to cut a one-refresh-late run (smooth; the run ends on its own);
                            # N = drop one after N such frames to regain the refresh (lower latency, visible drops)
 sched_cap_ms  = 16         # a frame may arrive up to this many ms late and keep its capture-time slot; 0 = time frames by arrival; with phase_lock on, capture-time placement itself runs only while the lock holds
+burst_exclude_ms = 8       # a frame this many ms later than the recent typical one is left out of that late-arrival
+                           # allowance, so one burst of late frames does not raise it (and the delay) for ~10 s; 0 = off.
+                           # In a replay of one flight it about halved the jump; unflown
 phase_lock    = true       # steer the drone camera's frame rate so frames land a fixed margin before the screen refresh (flat latency, no judder)
 phase_margin_ms = 4        # that margin, ms: smaller is lower latency but less room for late frames
+phase_catchup_mfps = 120   # how fast the lock pulls the timing back when it is off target, milli-frames/s (120 = 2 ms
+                           # per second; the old fixed rate was 60). Faster ends a held-extra-frame spell sooner; it
+                           # also moves the display clock harder, still inside trim_max_ppm. Unflown
+phase_catchup_locked = true # also use that rate once locked, while the error is over 1 ms (false = the slow 20 once locked)
 phase_actuator = "display" # what the phase lock moves: "display" = this GS's HDMI clock, so the screen follows the camera
                            # (works with camera modes that cannot run faster than 60, like Crop 60); "sensor" = the
                            # drone camera's rate. "display" checks the attached screen/goggles at start and on every

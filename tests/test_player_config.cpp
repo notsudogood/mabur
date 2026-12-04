@@ -499,6 +499,28 @@ TEST(display_sched_cap_ms_key) {
   CHECK(threw == true);
 }
 
+TEST(display_catchup_and_burst_keys) {
+  // On in code and bundle alike (gs25), so a config from before the keys
+  // existed runs them too.
+  const auto bare = maburplay::load_config(write_tmp_play(""));
+  CHECK(bare.display.phase_catchup_mfps == 120);
+  CHECK(bare.display.phase_catchup_locked == true);
+  CHECK(bare.display.burst_exclude_ms == 8);
+  const auto cfg = maburplay::load_config(write_tmp_play(
+      "[display]\nphase_catchup_mfps = 60\nphase_catchup_locked = false\nburst_exclude_ms = 0\n"));
+  CHECK(cfg.display.phase_catchup_mfps == 60);
+  CHECK(cfg.display.phase_catchup_locked == false);
+  CHECK(cfg.display.burst_exclude_ms == 0);
+  for (const char* bad : {"[display]\nphase_catchup_mfps = 19\n",
+                          "[display]\nphase_catchup_mfps = 241\n",
+                          "[display]\nburst_exclude_ms = 51\n"}) {
+    bool threw = false;
+    try { maburplay::load_config(write_tmp_play(bad)); }
+    catch (const std::exception&) { threw = true; }
+    CHECK(threw == true);
+  }
+}
+
 // "Every knob is in the bundle": the loader reports each known key the file
 // did not set, so an empty report IS the completeness gate. Adding a config
 // key without writing it into the bundle fails here, which is the point --

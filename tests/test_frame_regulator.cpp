@@ -1046,6 +1046,60 @@ TEST(capture_sched_salvaged_frames_do_not_widen_allowance) {
   CHECK(reg.allowance_ms() < 3.0);
 }
 
+TEST(capture_sched_burst_exclude_keeps_late_bursts_out_of_the_allowance) {
+  // Complete frames, but every 50th starts a 4-frame burst 20 ms late (an
+  // encoder overshoot queueing on the drone): 8 % of the window, so p99 is
+  // the burst. burst_exclude_ms 8 keeps those frames out of the window;
+  // without it they lift the allowance to the cap.
+  for (int bx : {0, 8}) {
+    FrameRegulator reg(12, true, 3, 3, 16, bx);
+    warm(reg);
+    FrameRegulator::Displaced disp;
+    DmaFrame out;
+    uint64_t next_flip = 8;
+    for (uint64_t i = 0; i < 300; ++i) {
+      const uint32_t pts = static_cast<uint32_t>(i * kFrame);
+      const uint64_t noise = (i * 7919) % 1000;
+      const bool late = i >= 50 && i % 50 < 4;
+      const uint64_t t = kT0 + 8 * kVb + 5'000 + i * kFrame + noise + (late ? 20'000 : 0);
+      flips_until(reg, &next_flip, t);
+      reg.offer(frame(pts), t, t, &disp);
+      while (reg.release_due(t, &out)) {}
+    }
+    if (bx == 0) {
+      CHECK(reg.allowance_ms() > 10.0);
+      CHECK(reg.burst_excluded() == 0u);
+    } else {
+      CHECK(reg.allowance_ms() < 3.0);
+      CHECK(reg.burst_excluded() == 20u);
+    }
+  }
+}
+
+TEST(burst_filter_drops_the_transient_not_a_lasting_step) {
+  maburplay::BurstFilter f(8'000);
+  for (int i = 0; i < 60; ++i) CHECK(f.admit(5'000 + (i * 7919) % 1000));
+  CHECK(!f.admit(25'000));                    // a burst frame: 20 ms over the median
+  CHECK(f.admit(12'000));                     // 7 ms over: admitted
+  // A lasting 12 ms step: dropped until the step is the median, then admitted.
+  int dropped = 0;
+  for (int i = 0; i < 200; ++i)
+    if (!f.admit(17'000 + (i * 7919) % 1000)) ++dropped;
+  CHECK(dropped > 0);
+  CHECK(dropped <= maburplay::BurstFilter::kSize / 2 + 1);
+  CHECK(f.admit(17'500));
+  CHECK(f.excluded() == static_cast<uint64_t>(dropped) + 1u);
+}
+
+TEST(burst_filter_off_and_cold_admit_everything) {
+  maburplay::BurstFilter off(0);
+  for (int i = 0; i < 200; ++i) CHECK(off.admit(i % 2 ? 0 : 100'000));
+  CHECK(off.excluded() == 0u);
+  maburplay::BurstFilter cold(8'000);
+  for (int i = 0; i < maburplay::BurstFilter::kMinSamples; ++i)
+    CHECK(cold.admit(i == 5 ? 100'000 : 5'000));  // no median yet
+}
+
 TEST(capture_sched_one_fast_frame_does_not_widen_allowance) {
   // A single frame delivered 5 ms faster than any before it is one sample
   // of the window -- below p1, so it moves nothing. It must not shift the

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <mutex>
 
+#include "burst_filter.h"
 #include "lateness_window.h"
 #include "pi_mutex.h"
 #include "pts_anchor.h"
@@ -77,12 +78,13 @@ class FrameRegulator {
  public:
   FrameRegulator(int regulate_ms, bool vsync_lock = false,
                  int vsync_lead_ms = 3, int chain_budget = 0,
-                 int sched_cap_ms = 0)
+                 int sched_cap_ms = 0, int burst_exclude_ms = 0)
       : d_us_(static_cast<int64_t>(regulate_ms) * 1000),
         vsync_lock_(vsync_lock),
         lead_us_(static_cast<uint64_t>(vsync_lead_ms) * 1000),
         chain_budget_(static_cast<uint64_t>(chain_budget)),
-        sched_cap_us_(static_cast<int64_t>(sched_cap_ms) * 1000) {}
+        sched_cap_us_(static_cast<int64_t>(sched_cap_ms) * 1000),
+        burst_(static_cast<int64_t>(burst_exclude_ms) * 1000) {}
 
   bool enabled() const;
 
@@ -159,6 +161,9 @@ class FrameRegulator {
   double allowance_ms() const;
   // Frames that missed their capture-time slot and were placed by arrival.
   uint64_t late_slot_count() const;
+  // Complete frames kept out of the lateness window as burst-late
+  // (display.burst_exclude_ms, burst_filter.h). They are still placed.
+  uint64_t burst_excluded() const;
   bool servo_locked() const;
 
   // Phase lock (display.phase_lock). In phase-lock mode capture-time
@@ -258,6 +263,7 @@ class FrameRegulator {
   uint64_t fallback_frames_ = 0;
 
   LatenessWindow win_;
+  BurstFilter burst_;
   int64_t allowance_us_ = 0;
   uint64_t late_slot_ = 0;
   uint32_t incomplete_[kIncomplete] = {1, 1, 1, 1, 1, 1, 1, 1};  // odd: no real pts match at start

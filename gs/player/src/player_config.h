@@ -151,6 +151,13 @@ struct DisplayCfg {
   // refresh of latency in those phases. 0 = off (arrival-based servo).
   // 16 in code and bundle alike (gs14), used while the phase lock holds.
   int sched_cap_ms = 16;
+  // Keep burst-late frames out of the lateness window that sets the
+  // allowance (burst_filter.h): a frame more than this many ms later than
+  // the median of the last ~2 s of frames is shown as usual but not counted.
+  // A burst then no longer lifts the allowance (and with it every frame's
+  // slot) for the ~10 s it stays in the window. 0 = count every complete
+  // frame. 8 in code and bundle alike.
+  int burst_exclude_ms = 8;
 
   // Phase lock (phase_lock.h): steer the drone's sensor rate so every
   // frame's capture-time slot sits phase_margin_ms before its release, and
@@ -163,6 +170,18 @@ struct DisplayCfg {
   // Smaller is lower latency but lets allowance changes push frames across
   // the edge into the next refresh.
   int phase_margin_ms = 4;
+  // Catch-up: how fast the lock may move the phase back after an allowance
+  // step or a link disturbance, mfps of camera rate on top of its centre
+  // (60 = 1 ms of phase per second at ~60 fps). While the phase sits a few ms
+  // off, frames run one refresh late, so this sets how long such a stretch
+  // lasts. 120 (2 ms/s) in code and bundle alike; 60 is the slower slew the
+  // lock acquired with before. The display actuator still clamps the total
+  // offset at trim_max_ppm.
+  int phase_catchup_mfps = 120;
+  // Use that catch-up slew while still locked too, as soon as the error passes
+  // 1 ms; false = the locked lock corrects at ~1/3 ms per second until 2 s of
+  // > 3 ms error drop it back to acquiring. On in code and bundle alike.
+  bool phase_catchup_locked = true;
   // What the phase lock moves (docs/phase-lock.md "Display actuator"):
   // "display" (the default since gs23, code and bundle) = this GS's HDMI
   // pixel clock (RK3566 HPLL fractional trim, hdmi_trim.h), with snr_off

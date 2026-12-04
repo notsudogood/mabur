@@ -262,7 +262,8 @@ Config load_config(const std::string& path, std::vector<std::string>* defaulted)
     const Value& d = j["display"];
     check_keys(d, "display",
                {"regulate_ms", "vsync_lock", "vsync_lead_ms", "chain_budget", "sched_cap_ms",
-                "phase_lock", "phase_margin_ms", "rt_priority",
+                "phase_lock", "phase_margin_ms", "phase_catchup_mfps",
+                "phase_catchup_locked", "burst_exclude_ms", "rt_priority",
                 "phase_actuator", "trim_max_ppm", "trim_skip_sinks",
                 "rec_vsync_lead_ms", "genlock", "genlock_miss_pct"});
     c.display.regulate_ms =
@@ -283,6 +284,12 @@ Config load_config(const std::string& path, std::vector<std::string>* defaulted)
         "display");
     c.display.phase_margin_ms =
         static_cast<int>(get_int(d, "phase_margin_ms", 4, 1, 10, "display"));
+    c.display.phase_catchup_mfps = static_cast<int>(get_int(
+        d, "phase_catchup_mfps", c.display.phase_catchup_mfps, 20, 240, "display"));
+    c.display.phase_catchup_locked =
+        get_bool(d, "phase_catchup_locked", c.display.phase_catchup_locked, "display");
+    c.display.burst_exclude_ms = static_cast<int>(
+        get_int(d, "burst_exclude_ms", c.display.burst_exclude_ms, 0, 50, "display"));
     c.display.rt_priority =
         static_cast<int>(get_int(d, "rt_priority", c.display.rt_priority, 0, 50, "display"));
     c.display.phase_actuator =

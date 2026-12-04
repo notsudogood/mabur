@@ -28,8 +28,16 @@ class PhaseLock {
   enum class State : uint8_t { Waiting, Acquiring, Locked, OutOfRange };
 
   static constexpr int32_t kRangeMfps = mabur::rc::kSnrOffRangeMfps;
-  static constexpr double kCorrAcqMfps = 60.0;    // ~3 lines: slew while acquiring
-  static constexpr double kCorrLockMfps = 20.0;   // ~1 line: hold while locked
+  // Phase correction limits, mfps on top of the centre; 60 mfps at ~60 fps
+  // moves the phase 1 ms per second. The catch-up slew (acquiring, and with
+  // catch_up_locked also locked once |error| passes kLockInMs) defaults to
+  // 2 ms/s: an allowance step of a few ms otherwise leaves every frame one
+  // refresh late for about as many seconds as it has ms, and a lock that
+  // stays under kLockOutMs corrected only at kCorrLockMfps (1/3 ms/s). The
+  // display actuator still clamps the total at display.trim_max_ppm.
+  static constexpr double kCorrAcqMfps = 60.0;       // ~3 lines: the slower acquire slew
+  static constexpr double kCorrCatchUpMfps = 120.0;  // default catch-up slew (2 ms/s)
+  static constexpr double kCorrLockMfps = 20.0;      // ~1 line: hold while locked
   static constexpr double kKpMfpsPerMs = 30.0;    // ~2 s phase time constant
   static constexpr double kCentreAlpha = 0.3;
   static constexpr double kSlopeMsPerSecPerMfps = 1000.0 / 60000.0;
@@ -51,7 +59,15 @@ class PhaseLock {
   static constexpr uint64_t kAcquireLimitUs = 60'000'000;
   static constexpr uint64_t kOorRetryUs = 60'000'000;
 
-  explicit PhaseLock(double target_margin_ms) : target_us_(target_margin_ms * 1000.0) {}
+  // catch_up_mfps: the slew limit while acquiring (display.phase_catchup_mfps).
+  // catch_up_locked: while locked, use that limit too once |error| passes
+  // kLockInMs, instead of kCorrLockMfps until the lock drops out after
+  // kLockOutWindows windows past kLockOutMs (display.phase_catchup_locked).
+  explicit PhaseLock(double target_margin_ms, double catch_up_mfps = kCorrCatchUpMfps,
+                     bool catch_up_locked = true)
+      : target_us_(target_margin_ms * 1000.0),
+        catch_up_mfps_(catch_up_mfps),
+        catch_up_locked_(catch_up_locked) {}
 
   // One frame's margin (µs) against a panel period (µs), at mono time now_us.
   void on_margin(double margin_us, double period_us, uint64_t now_us);
@@ -87,6 +103,8 @@ class PhaseLock {
   void enter(State s, uint64_t now_us);
 
   const double target_us_;
+  const double catch_up_mfps_;
+  const bool catch_up_locked_;
   State state_ = State::Waiting;
   std::vector<Sample> samples_;
   bool window_open_ = false;

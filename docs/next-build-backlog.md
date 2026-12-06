@@ -914,6 +914,24 @@ When picked up:
    delivery, video loss per GS card.
 4. Then drone CCA off, and range.
 
+## 18. RTL8731BU / RTL8733B LDPC (parked 2026-12-06: maybe, a long time later)
+
+Operator asked whether devourer lets the RTL8731BU use LDPC. It does not:
+devourer's RTL8733B backend forces BCC and refuses LDPC, STBC, SGI, VHT and
+80 MHz (`devourer/docs/rtl8733b.md` "Advertised capability"). Realtek's own
+2023 HAL declares TX-LDPC but not RX-LDPC, and on devourer's bench raw HT TX
+only became reliable after the chip's global HT/VHT LDPC enable bits were
+cleared. So the card cannot decode LDPC (no use as a GS card on our LDPC
+link), and as a drone radio it would fly BCC, about 3 dB short of LDPC at
+the same MCS (devourer's measured LDPC gain), and mabur would need a BCC
+path for its video and control frames.
+
+Whether its TX LDPC can be made to work is untested, not disproven. If ever
+picked up: an RTL8731BU, an independent known-good receiver (8812AU or
+8812EU) decoding its frames, re-enable the LDPC bits on TX only, and check
+the receiver's decoded coding (`rx.txhit` ldpc) and delivery against BCC at
+MCS0-7. Not scheduled.
+
 ## Proposed, not yet agreed
 
 Gaps found while building gs8 / d8. Ask before scheduling.

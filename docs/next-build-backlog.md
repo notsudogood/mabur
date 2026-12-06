@@ -3,7 +3,13 @@
 What the operator has agreed goes into the next GS (and drone) build, in
 order. Each item names its evidence. Remove an item when it ships.
 
-**gs26 (agreed 2026-12-06).** GS only, no wire change: pairs with whatever gs25 pairs with (d20-d22). Both items are on in code and bundle, each with its own key. Evidence: `docs/findings/2026-12-06-sessions-0045-0047-fades-hops-sd.md`.
+**gs27 (agreed 2026-12-06).** GS only.
+
+| Change | Why | Counterpart |
+|---|---|---|
+| GS player: the menu can be seen before the first video frame. Where the OSD has its own plane above the splash, the standalone OSD commit runs over the splash; where they share the primary plane (`osd_on_primary`), opening the menu drops the splash for a plain background with the menu on it | operator 2026-12-06: with no video link since boot the menu cannot be reached. `DrmPresenter::commit_osd_if_pending()` holds every standalone OSD commit while `splash_active` (so the shared-plane topology keeps its splash), and the splash stays until the first decoded frame, so the stick is read but nothing draws. Once video has been seen, a later link loss already shows the menu | display code, host tests only; which topology the RunCam WiFiLink GS runs is not known here. Bench check: GS powered with the drone off, centre button, menu shows; then a drone power-on hands over to video as before |
+
+**gs26 (agreed 2026-12-06, shipped).** GS only, no wire change: pairs with whatever gs25 pairs with (d20-d22). Both items are on in code and bundle, each with its own key. Evidence: `docs/findings/2026-12-06-sessions-0045-0047-fades-hops-sd.md`.
 
 | Change | Why | Counterpart |
 |---|---|---|

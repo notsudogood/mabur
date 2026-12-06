@@ -105,6 +105,7 @@
 #include "IRtlRadio.h"
 #include "mabur/chset_stats.h"
 #include "mabur/rt_boost.h"
+#include "mabur/uplink_slot.h"
 #include "WiFiDriver.h"
 #include "logger.h"
 
@@ -356,6 +357,32 @@ struct RealActuator : mabur::Actuator {
   AmpduCfg ampdu;
   devourer::AmpduMode last_ampdu;
   bool ampdu_logged = false;  // the first op logs its state even without a write
+  // Uplink-slot experiment (mabur/uplink_slot.h): once main has started the
+  // beacon (slot_on), every op re-sizes the TBTT hold to the longest PPDU
+  // it can send + margin, never under hold_us. slot_hold_us is read by the
+  // RX thread's arrival histogram.
+  SlotDroneCfg slot;
+  std::atomic<bool>* slot_on = nullptr;
+  std::atomic<uint32_t>* slot_hold_us = nullptr;
+  void apply_slot_hold_for(const AppliedOp& op) {
+    if (!dev || !slot_on || !slot_on->load(std::memory_order_acquire)) return;
+    double rate = 0.0;
+    for (const auto& l : op.ladder) {
+      const double r = rc::phy_rate_mbps(l);
+      if (r > 0.1 && (rate == 0.0 || r < rate)) rate = r;
+    }
+    const devourer::AmpduMode m = ampdu_mode_for(ampdu, op.ladder[1].mcs, op.ladder[1].bw);
+    const int frames = m.enabled ? std::max(ampdu.max_num, 1) : 1;
+    const uint32_t h = mabur::slot::hold_us(rate, frames, 1500, slot.margin_us, slot.hold_us);
+    if (slot_hold_us && h == slot_hold_us->load(std::memory_order_relaxed)) return;
+    if (dev->SetTbttProhibit(static_cast<uint32_t>(slot.setup_us), h)) {
+      uint32_t su = 0, hu = 0;
+      dev->GetTbttProhibit(su, hu);
+      if (slot_hold_us) slot_hold_us->store(hu, std::memory_order_relaxed);
+      std::fprintf(stderr, "maburd slot: hold %u us at mcs%d/%d (%.1f Mb/s, %d frame%s per PPDU), setup %u us\n",
+                   hu, op.ladder[1].mcs, op.ladder[1].bw, rate, frames, frames == 1 ? "" : "s", su);
+    }
+  }
 
   void apply_ampdu_for(const AppliedOp& op) {
     if (!dev) return;
@@ -429,6 +456,7 @@ struct RealActuator : mabur::Actuator {
                                     : std::nullopt);
     }
     apply_ampdu_for(op);
+    apply_slot_hold_for(op);
     // Applying an op is a ladder + FEC + shed + aggregation-mode change and
     // nothing else — see the struct comment: there is no per-op power step
     // to do in real mode.
@@ -1863,6 +1891,11 @@ int run_real_mode(const Config& cfg, uint8_t start_ch, const std::string& cfg_pa
   actuator.ext = &ext_venc;
 #endif
   actuator.ampdu = cfg.ampdu;
+  std::atomic<bool> slot_on{false};
+  std::atomic<uint32_t> slot_hold{0};
+  actuator.slot = cfg.slot;
+  actuator.slot_on = &slot_on;
+  actuator.slot_hold_us = &slot_hold;
   actuator.tx_gate = &tx_gate;
   actuator.retune_waiting = &retune_waiting;
   actuator.cur = start_ch;
@@ -2205,6 +2238,12 @@ int run_real_mode(const Config& cfg, uint8_t start_ch, const std::string& cfg_pa
                  retx1.slots(), retx_env_len1, retx1.slots() * retx_env_len1);
   std::function<void(const uint8_t*, size_t)> nack_hook;
   std::atomic<uint64_t> nack_rx{0}, nack_bad{0}, retx_syms{0}, retx_refused{0}, retx_miss{0};
+  // Uplink-slot experiment: where in the beacon period each RCF arrived
+  // (RX thread only). The one number that says whether the GS's reports
+  // land in the window.
+  mabur::slot::TsfUnwrap slot_unwrap;
+  mabur::slot::PhaseHist slot_hist(cfg.slot.interval_tu);
+  uint64_t slot_report_at = 0;
   auto rx_callback = [&](const Packet& pkt) {
     rx_beat.fetch_add(1, std::memory_order_relaxed);
     if (pkt.RxAtrib.crc_err) rx_crcfail_frames.fetch_add(1, std::memory_order_relaxed);
@@ -2222,6 +2261,18 @@ int run_real_mode(const Config& cfg, uint8_t start_ch, const std::string& cfg_pa
         if (nack_hook) nack_hook(body, body_len);  // RX thread (fec-nack)
       } else {
         rc_queue.push(body, body_len);
+      }
+      if (rc_type == rc::T_RCF && !pkt.RxAtrib.crc_err && slot_on.load(std::memory_order_acquire)) {
+        slot_hist.on_frame(slot_unwrap(pkt.RxAtrib.tsfl), slot_hold.load(std::memory_order_relaxed));
+        const uint64_t now_s = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count());
+        if (slot_report_at == 0) slot_report_at = now_s + static_cast<uint64_t>(cfg.slot.report_s);
+        if (cfg.slot.report_s > 0 && now_s >= slot_report_at) {
+          std::fprintf(stderr, "maburd slot: rcf %s hold %u us\n", slot_hist.summary().c_str(),
+                       slot_hold.load(std::memory_order_relaxed));
+          slot_hist.reset();
+          slot_report_at = now_s + static_cast<uint64_t>(cfg.slot.report_s);
+        }
       }
       // Uplink EMAs feed off CRC-clean RC frames only — a corrupt frame's
       // attrib (rssi/snr) is not a trustworthy sample.
@@ -3824,6 +3875,26 @@ int run_real_mode(const Config& cfg, uint8_t start_ch, const std::string& cfg_pa
                  cfg.radio.carrier_sense.c_str(),
                  ok ? "applied" : "REFUSED by the radio -- carrier sense stays ON",
                  rb ? (rb_prim ? "off" : "on") : "?", rb ? (rb_ed ? "off" : "on") : "?");
+  }
+
+  // Uplink-slot experiment (docs/uplink-slot-experiment.md): beacon every
+  // interval_tu and hold the radio's own TX after each beacon tick. The
+  // first hold is the floor; every op re-sizes it (RealActuator). A
+  // refusal leaves the link exactly as without the slot.
+  if (cfg.slot.enable) {
+    const auto bcn = mabur::slot::build_beacon(cfg.slot.interval_tu);
+    const bool b_ok = rtl_device->StartBeacon(bcn.data(), bcn.size(), cfg.slot.interval_tu);
+    const bool h_ok = b_ok && rtl_device->SetTbttProhibit(static_cast<uint32_t>(cfg.slot.setup_us),
+                                                          static_cast<uint32_t>(cfg.slot.hold_us));
+    uint32_t su = 0, hu = 0;
+    if (h_ok) rtl_device->GetTbttProhibit(su, hu);
+    slot_hold.store(hu, std::memory_order_relaxed);
+    slot_on.store(b_ok && h_ok, std::memory_order_release);
+    std::fprintf(stderr, "maburd slot: %s (beacon every %d TU = %u us, setup %u us, hold %u us)\n",
+                 !b_ok ? "beacon REFUSED by the radio -- no slot"
+                 : !h_ok ? "TBTT hold REFUSED by the radio -- beacon only, no slot"
+                         : "on",
+                 cfg.slot.interval_tu, mabur::slot::period_us(cfg.slot.interval_tu), su, hu);
   }
 
   // Always start clean: a flat TXAGC index override is sticky in the chip

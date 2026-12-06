@@ -429,6 +429,26 @@ struct DebugLogCfg {
   int rung_period_s = 10;    // ctl.log R lines (the per-rung store snapshot)
 };
 
+/// Uplink-slot experiment (docs/uplink-slot-experiment.md,
+/// mabur/uplink_slot.h): RCFs are aimed into the drone's TBTT hold. The grid
+/// comes from the drone's beacons (interval_tu must match its [slot]);
+/// aim_us is measured from the beacon's RX timestamp, lead_us is submit ->
+/// air plus the fastest USB delivery (one constant, tuned on the bench).
+/// The TX cards' VO category runs AIFS vo_aifs_us with no backoff and a
+/// lifetime_us FIFO lifetime; RCFs ride VO, everything else is unchanged.
+/// Without a locked grid (no beacons for lock_timeout_ms) RCFs go the
+/// normal way (link.rcf_slot_hold_ms).
+struct SlotGsCfg {
+  bool enable = true;
+  int interval_tu = 49;
+  int aim_us = 1250;
+  int lead_us = 1500;
+  int lifetime_us = 1000;
+  int vo_aifs_us = 30;
+  int lock_timeout_ms = 1000;
+  int report_s = 10;
+};
+
 /// Ground station configuration: radio, FEC, link, video reassembly, AU ring, MSP OSD.
 struct Config {
   RadioCfg radio;
@@ -440,6 +460,7 @@ struct Config {
   AuRingOutCfg au_ring;
   DebugLogCfg debug_log;
   HopCfg hop;
+  SlotGsCfg slot;
 
   /// Builds decoder configuration with per-stream RS and UEP overhead
   /// (2 streams since the airtime-balance-uep fold-in).

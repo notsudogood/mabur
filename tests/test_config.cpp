@@ -1688,7 +1688,7 @@ TEST(igi_floor_auto_key_parses) {
 // radio.carrier_sense (bench switch for the 40 MHz stall) and
 // link.shed_max_level (the 30 fps tail): defaults are the shipped behaviour.
 TEST(carrier_sense_and_shed_max_level_parse_and_validate) {
-  CHECK(Config{}.radio.carrier_sense == "on");
+  CHECK(Config{}.radio.carrier_sense == "off");  // uplink-slot experiment branch
   CHECK(Config{}.link.shed_max_level == 3);
   CHECK(Config{}.link.shed_quick_ms == 500);
   for (const char* v : {"on", "off", "no_edcca", "no_primary"}) {
@@ -1993,6 +1993,23 @@ TEST(code_defaults_match_the_bundle) {
       "msp.enable", "low_power.enable", "record.enable",
   };
   CHECK(bundle_parity::mismatches(defaulted, default_config_path(), known).empty());
+}
+
+// Uplink-slot experiment: [slot] parses, defaults on, and validates.
+TEST(slot_section_parses_and_validates) {
+  const Config d{};
+  CHECK(d.slot.enable && d.slot.interval_tu == 49 && d.slot.hold_us == 2500 &&
+        d.slot.setup_us == 128 && d.slot.margin_us == 400);
+  auto p = write_temp_toml("[radio]\nchannels = [36]\n[slot]\nenable = false\ninterval_tu = 100\nhold_us = 4000\n");
+  const Config c = load_config(p.string());
+  CHECK(!c.slot.enable && c.slot.interval_tu == 100 && c.slot.hold_us == 4000);
+  for (const char* body : {"[radio]\nchannels = [36]\n[slot]\ninterval_tu = 5\n",
+                           "[radio]\nchannels = [36]\n[slot]\nsetup_us = 500\n",
+                           "[radio]\nchannels = [36]\n[slot]\nbogus = 1\n"}) {
+    bool threw = false;
+    try { load_config(write_temp_toml(body).string()); } catch (const std::exception&) { threw = true; }
+    CHECK(threw);
+  }
 }
 
 MTEST_MAIN

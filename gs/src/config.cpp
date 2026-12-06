@@ -172,7 +172,7 @@ Config load_config(const std::string& path, std::vector<std::string>* defaulted,
   } clear_on_exit;
 
   check_keys(j, "", {"radio", "fec", "link", "video", "msp", "stats", "au_ring",
-                     "debug_log", "hop"});
+                     "debug_log", "hop", "slot"});
   // Same reason as the drone's: a missing section visits none of its keys.
   // Kept in the exact order of the check_keys list above -- if they drift a
   // section goes silently unreported.
@@ -826,6 +826,22 @@ Config load_config(const std::string& path, std::vector<std::string>* defaulted,
         static_cast<int>(get_int(r, "slot_kb", 512, 64, 4096, "au_ring"));
     c.au_ring.slot_count =
         static_cast<int>(get_int(r, "slot_count", 16, 4, 256, "au_ring"));
+  }
+
+  if (j.contains("slot")) {
+    const Value& r = j["slot"];
+    check_keys(r, "slot", {"enable", "interval_tu", "aim_us", "lead_us", "lifetime_us",
+                           "vo_aifs_us", "lock_timeout_ms", "report_s"});
+    c.slot.enable = get_bool(r, "enable", c.slot.enable, "slot");
+    c.slot.interval_tu = static_cast<int>(get_int(r, "interval_tu", 49, 10, 1000, "slot"));
+    c.slot.aim_us = static_cast<int>(get_int(r, "aim_us", 1250, 0, 130000, "slot"));
+    c.slot.lead_us = static_cast<int>(get_int(r, "lead_us", 1500, 0, 50000, "slot"));
+    c.slot.lifetime_us = static_cast<int>(get_int(r, "lifetime_us", 1000, 0, 1000000, "slot"));
+    c.slot.vo_aifs_us = static_cast<int>(get_int(r, "vo_aifs_us", 30, 16, 255, "slot"));
+    c.slot.lock_timeout_ms = static_cast<int>(get_int(r, "lock_timeout_ms", 1000, 100, 60000, "slot"));
+    c.slot.report_s = static_cast<int>(get_int(r, "report_s", 10, 0, 3600, "slot"));
+  } else {
+    note_default("", "slot", "(section absent)");
   }
 
   if (j.contains("debug_log")) {

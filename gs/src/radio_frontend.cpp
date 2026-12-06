@@ -48,7 +48,9 @@ SelectedChannel tune_for(uint8_t ch, uint8_t width_mhz) {
 }  // namespace
 
 RadioFrontend::RadioFrontend(Cfg cfg, BodyQueue& out)
-    : cfg_(cfg), out_(out), width_(cfg.width_mhz) {}
+    : cfg_(cfg), out_(out),
+      slot_grid_(cfg.slot_interval_tu, static_cast<uint64_t>(cfg.slot_lock_timeout_ms) * 1000),
+      width_(cfg.width_mhz) {}
 RadioFrontend::~RadioFrontend() { stop(); }
 
 bool RadioFrontend::open_and_start() {
@@ -195,6 +197,27 @@ bool RadioFrontend::open_and_start() {
                dev_cfg.tuning.disable_cca
                    ? "OFF -- TX will not defer to co-channel traffic"
                    : "ON -- TX defers to any decodable 802.11 preamble (chip default)");
+  // Uplink-slot experiment: this card's RCFs ride VO with AIFS vo_aifs_us,
+  // no backoff and a lifetime_us FIFO lifetime (devourer SetEdcaParam /
+  // SetTxLifetime; nothing else rides VO here). A fresh bring-up is a fresh
+  // TSF: the grid starts over (the RX thread is not running yet).
+  if (cfg_.slot_enable) {
+    {
+      std::lock_guard<std::mutex> lk(slot_mu_);
+      slot_grid_ = mabur::slot::Grid(cfg_.slot_interval_tu,
+                                     static_cast<uint64_t>(cfg_.slot_lock_timeout_ms) * 1000);
+    }
+    slot_unwrap_ = mabur::slot::TsfUnwrap{};
+    const bool e = device_->SetEdcaParam(IRtlRadio::EdcaAc::VO,
+                                         static_cast<uint8_t>(cfg_.slot_vo_aifs_us), 0, 0, 0);
+    const bool l = e && device_->SetTxLifetime(static_cast<uint32_t>(cfg_.slot_lifetime_us), 0,
+                                               cfg_.slot_lifetime_us > 0 ? 0x1 : 0x0);
+    slot_vo_ok_ = e && l;
+    std::fprintf(stderr,
+                 "maburgs slot card %d: VO AIFS %d us, no backoff, lifetime %d us: %s\n",
+                 static_cast<int>(cfg_.card_id), cfg_.slot_vo_aifs_us, cfg_.slot_lifetime_us,
+                 slot_vo_ok_ ? "applied" : "REFUSED by the radio -- reports keep the normal queue");
+  }
   ready_.store(true, std::memory_order_release);
   alive_.store(true, std::memory_order_release);
   rx_thread_ = std::thread([this] {
@@ -207,6 +230,23 @@ bool RadioFrontend::open_and_start() {
 void RadioFrontend::on_packet(const Packet& pkt) {
   rx_frames_.fetch_add(1, std::memory_order_relaxed);
   const auto& a = pkt.RxAtrib;
+  // Uplink slot: every frame's (TSF, arrival) pair maps this card's TSF onto
+  // the host clock; the drone's beacons place the grid. A beacon goes no
+  // further (it is not video, and its SA would pass the own-frame filter).
+  if (cfg_.slot_enable) {
+    const uint64_t tsf = slot_unwrap_(a.tsfl);
+    if (!a.crc_err) {
+      const uint64_t now_us = mono_us_now();
+      const bool bcn = mabur::slot::beacon_interval_tu(pkt.Data.data(), pkt.Data.size()) ==
+                       cfg_.slot_interval_tu;
+      std::lock_guard<std::mutex> lk(slot_mu_);
+      if (bcn) {
+        slot_grid_.on_beacon(tsf, now_us);
+        return;
+      }
+      slot_grid_.on_frame(tsf, now_us);
+    }
+  }
   RxMeta meta;
   meta.crc_err = a.crc_err;
   meta.data_rate = a.data_rate;
@@ -462,11 +502,49 @@ bool RadioFrontend::send_control(const std::vector<uint8_t>& body) {
     tx_fail_.fetch_add(1, std::memory_order_relaxed);
     return false;
   }
+  std::lock_guard<std::mutex> lk(tx_mu_);
   const auto frame = build_control_frame(tx_seq_, body.data(), body.size());
   tx_seq_ = static_cast<uint16_t>((tx_seq_ + 1) & 0xFFF);
   const bool ok = device_->send_packet(frame.data(), frame.size());
   (ok ? tx_frames_ : tx_fail_).fetch_add(1, std::memory_order_relaxed);
   return ok;
+}
+
+bool RadioFrontend::send_control_slot(const std::vector<uint8_t>& body) {
+  if (!ready_.load(std::memory_order_acquire) || !device_) {
+    tx_fail_.fetch_add(1, std::memory_order_relaxed);
+    return false;
+  }
+  std::lock_guard<std::mutex> lk(tx_mu_);
+  const auto frame = slot_vo_ok_ ? build_control_frame_vo(tx_seq_, body.data(), body.size())
+                                 : build_control_frame(tx_seq_, body.data(), body.size());
+  tx_seq_ = static_cast<uint16_t>((tx_seq_ + 1) & 0xFFF);
+  const bool ok = device_->send_packet(frame.data(), frame.size());
+  (ok ? tx_frames_ : tx_fail_).fetch_add(1, std::memory_order_relaxed);
+  if (ok) slot_sent_.fetch_add(1, std::memory_order_relaxed);
+  return ok;
+}
+
+std::optional<uint64_t> RadioFrontend::slot_submit_us(uint64_t now_us) const {
+  if (!cfg_.slot_enable || !ready_.load(std::memory_order_acquire)) return std::nullopt;
+  std::lock_guard<std::mutex> lk(slot_mu_);
+  return slot_grid_.next_submit(now_us, static_cast<uint32_t>(cfg_.slot_aim_us),
+                                static_cast<uint32_t>(cfg_.slot_lead_us));
+}
+
+std::string RadioFrontend::slot_report() {
+  if (!cfg_.slot_enable) return "";
+  std::lock_guard<std::mutex> lk(slot_mu_);
+  char b[192];
+  std::snprintf(b, sizeof(b), "card %d %s beacons=%llu jumps=%llu moves=%llu sent=%llu vo=%s",
+                static_cast<int>(cfg_.card_id),
+                slot_grid_.locked(mono_us_now()) ? "LOCKED" : "unlocked",
+                static_cast<unsigned long long>(slot_grid_.beacons()),
+                static_cast<unsigned long long>(slot_grid_.jumps()),
+                static_cast<unsigned long long>(slot_grid_.moves()),
+                static_cast<unsigned long long>(slot_sent_.load(std::memory_order_relaxed)),
+                slot_vo_ok_ ? "on" : "off");
+  return b;
 }
 
 void RadioFrontend::stop() {

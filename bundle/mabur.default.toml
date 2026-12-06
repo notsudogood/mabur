@@ -35,7 +35,7 @@ lean_width = true      # width switch writes only what the full set would change
 lean_verify = true     # with lean_width: read the changed registers back, full set on any difference
 switch_rt_prio = 60    # > 0: width switches and hops run at this SCHED_FIFO priority (above the encoder's
                        # 50), with the RX thread: 14-17 ms vs 79-135 (bench); 0 = off
-carrier_sense = "on"   # "on" = wait for a quiet channel before sending (the default). Bench switches for the
+carrier_sense = "off"  # UPLINK-SLOT EXPERIMENT: "off" (the GS reports go in the slot below). "on" = wait for a quiet channel before sending. Bench switches for the
                        # 40 MHz stall: "off", "no_edcca" (ignore raw energy), "no_primary" (ignore 802.11
                        # preambles). Anything but "on" lets the drone talk over the ground station's uplink
 narrow_rescue_ms = 1500 # 10 MHz rung (on at the GS, [link.narrow10]): leave 10 MHz after this long
@@ -246,3 +246,16 @@ air_pct = 5       # re-send budget, % of the rung's delivered capacity
 burst_ms = 20     # first-answer burst: this much air of re-sends at the current rung
 queue = "vo"      # "vo": re-sends jump ahead of video already inside the radio; "video": wait behind it
 enh = true        # also keep and re-send the in-between frame layer (the GS asks with [link.nack] enh)
+
+# UPLINK-SLOT EXPERIMENT (docs/uplink-slot-experiment.md): beacon every
+# interval_tu; the radio starts no frame from setup_us before each beacon
+# tick until the hold after it, a quiet window the GS aims its reports into.
+# The hold follows the rung: the longest packet it can send + margin_us,
+# never under hold_us. interval_tu must match the GS's [slot].
+[slot]
+enable      = true
+interval_tu = 49
+setup_us    = 128
+hold_us     = 2500
+margin_us   = 400
+report_s    = 10     # every this many s, log where the GS reports landed ("maburd slot:"); 0 = never

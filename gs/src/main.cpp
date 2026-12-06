@@ -72,6 +72,7 @@
 #include "arq_shadow.h"
 #include "probe_track.h"
 #include "rcf_slot.h"
+#include "slot_sender.h"
 #include "refresh_requester.h"
 #include "rtt_estimator.h"
 #include "uplink_delivery.h"
@@ -331,6 +332,13 @@ static int run_radio(const maburgs::Config& cfg) {
     fc.lean_verify = cfg.radio.lean_verify;
     fc.spur_ext = cfg.radio.spur_ext;
     fc.switch_rt_prio = cfg.radio.switch_rt_prio;
+    fc.slot_enable = cfg.slot.enable;
+    fc.slot_interval_tu = cfg.slot.interval_tu;
+    fc.slot_aim_us = cfg.slot.aim_us;
+    fc.slot_lead_us = cfg.slot.lead_us;
+    fc.slot_lifetime_us = cfg.slot.lifetime_us;
+    fc.slot_vo_aifs_us = cfg.slot.vo_aifs_us;
+    fc.slot_lock_timeout_ms = cfg.slot.lock_timeout_ms;
     for (size_t s = 0; s < 2; ++s)
       fc.sbi_block_payload[s] = mabur::UepDecoder::block_payload(cfg.uep_layers()[s]);
     fronts.push_back(std::make_unique<maburgs::RadioFrontend>(fc, queue));
@@ -731,6 +739,17 @@ static int run_radio(const maburgs::Config& cfg) {
     }
     chan.note_sent(ok, f.stamp_rtt);
   };
+
+  // Uplink-slot experiment (docs/uplink-slot-experiment.md): RCFs aimed
+  // into the drone's TBTT hold leave from this thread, on the card's VO
+  // queue. Null with [slot] off.
+  std::unique_ptr<maburgs::SlotSender> slot_tx;
+  if (cfg.slot.enable)
+    slot_tx = std::make_unique<maburgs::SlotSender>(
+        [&fronts](int card, const std::vector<uint8_t>& frame) {
+          return fronts[static_cast<size_t>(card)]->send_control_slot(frame);
+        });
+  uint64_t slot_report_ms = 0;
 
   maburgs::AuRingWriter au_ring;
   maburgs::AuDoorbell au_bell;
@@ -1729,10 +1748,37 @@ static int run_radio(const maburgs::Config& cfg) {
         // there agrees to stay, links there (on_session_opened) and is moved
         // only by a relocate order, never by retuning itself on promotion.
         if (out->is_disc) sf.frame = chan.disc_for_card(sf.frame, targets[k]);
+        // Uplink slot: an RCF on a card whose drone beacon grid is locked
+        // waits for the next window instead of the AU-cadence slotter.
+        // Bookkeeping happens here, on the core thread, stamped with the
+        // planned hand-off time; the scout gate is checked now, at post.
+        if (slot_tx && sf.stamp_rtt && !cal_session.radio_silent(drained_ms) &&
+            chan.may_send(sf.card)) {
+          if (const auto at = fronts[static_cast<size_t>(sf.card)]->slot_submit_us(mono_us())) {
+            slot_tx->post(sf.card, sf.frame, *at);
+            rtt_est.on_rcf_sent(sf.seq, *at);
+            uplink.on_rcf_sent(mono_ms());
+            chan.note_sent(true, true);
+            continue;
+          }
+        }
         if (!rcf_slot.offer(sf, drained_ms, false) &&
             !cal_session.radio_silent(drained_ms))
           send_control_frame(sf);
       }
+    }
+    if (slot_tx && cfg.slot.report_s > 0 && drained_ms - slot_report_ms >= 1000ull * cfg.slot.report_s) {
+      slot_report_ms = drained_ms;
+      std::string cards;
+      for (auto& f : fronts) {
+        const std::string r = f->slot_report();
+        if (!r.empty()) cards += " | " + r;
+      }
+      std::fprintf(stderr, "maburgs slot: handed=%llu late=%llu superseded=%llu failed=%llu%s\n",
+                   static_cast<unsigned long long>(slot_tx->sent()),
+                   static_cast<unsigned long long>(slot_tx->late()),
+                   static_cast<unsigned long long>(slot_tx->superseded()),
+                   static_cast<unsigned long long>(slot_tx->failed()), cards.c_str());
     }
     // Slotted sends whose hold ended (an AU completed in this iteration's
     // drain, or the hold timed out). Same gate as above: a calibration

@@ -27,6 +27,17 @@ class LinkCard : public ScoutRadio {
   virtual uint64_t foreign() const = 0;
   // tx
   virtual bool send_control(const std::vector<uint8_t>& body) = 0;
+  // Uplink-slot experiment (mabur/uplink_slot.h): host time (mono us) at
+  // which to hand an RCF to this card so it airs in the drone's next TBTT
+  // hold, or nullopt (no locked grid on this card / not supported). The
+  // send itself goes on the VO queue.
+  virtual std::optional<uint64_t> slot_submit_us(uint64_t now_us) const {
+    (void)now_us;
+    return std::nullopt;
+  }
+  virtual bool send_control_slot(const std::vector<uint8_t>& body) { return send_control(body); }
+  // One stderr line about the slot state, "" when none.
+  virtual std::string slot_report() { return ""; }
   virtual uint64_t tx_frames() const = 0;
   virtual uint64_t tx_fail() const = 0;
   // tuning; false = not applied, caller keeps its old cur_ch

@@ -715,6 +715,21 @@ void note_genlock_retired() {
                "camera now; the section is ignored and can be deleted\n");
 }
 
+void parse_slot(const Value& j, SlotDroneCfg& c) {
+  check_known_keys(j, {"enable", "interval_tu", "setup_us", "hold_us", "margin_us", "report_s"}, "slot");
+  assign_if_present(j, "enable", c.enable, "slot");
+  assign_if_present(j, "interval_tu", c.interval_tu, "slot");
+  assign_if_present(j, "setup_us", c.setup_us, "slot");
+  assign_if_present(j, "hold_us", c.hold_us, "slot");
+  assign_if_present(j, "margin_us", c.margin_us, "slot");
+  assign_if_present(j, "report_s", c.report_s, "slot");
+  if (c.interval_tu < 10 || c.interval_tu > 1000) fail("slot.interval_tu", "must be 10..1000");
+  if (c.setup_us < 0 || c.setup_us > 480) fail("slot.setup_us", "must be 0..480");
+  if (c.hold_us < 0 || c.hold_us > 131000) fail("slot.hold_us", "must be 0..131000");
+  if (c.margin_us < 0 || c.margin_us > 20000) fail("slot.margin_us", "must be 0..20000");
+  if (c.report_s < 0) fail("slot.report_s", "must be >= 0");
+}
+
 void parse_nack(const Value& j, NackDroneCfg& n) {
   check_known_keys(j, {"ring_ms", "air_pct", "burst_ms", "queue", "enh"}, "nack");
   assign_if_present(j, "enh", n.enh, "nack");
@@ -809,7 +824,7 @@ Config load_config(const std::string& path, std::vector<std::string>* defaulted)
   static const char* kSections[] = {"radio", "fec", "encoder", "venc",
                                     "link", "msp", "ampdu", "air_clock", "low_power", "record",
                                     "nack"};
-  check_known_keys(j, {"radio", "fec", "encoder", "venc", "link", "msp", "ampdu", "air_clock", "low_power", "record", "genlock", "nack"}, "");
+  check_known_keys(j, {"radio", "fec", "encoder", "venc", "link", "msp", "ampdu", "air_clock", "low_power", "record", "genlock", "nack", "slot"}, "");
 
   // A whole missing section means none of its keys are visited below, so
   // report the section itself. Dropping a [table] while hand-transcribing is
@@ -833,6 +848,7 @@ Config load_config(const std::string& path, std::vector<std::string>* defaulted)
   if (j.contains("record")) parse_record(j.at("record"), cfg.record);
   if (j.contains("genlock")) note_genlock_retired();
   if (j.contains("nack")) parse_nack(j.at("nack"), cfg.nack);
+  if (j.contains("slot")) parse_slot(j.at("slot"), cfg.slot);
 
   // Cross-section checks, only when the mode is on: a disabled mode's
   // values are irrelevant and the minimal configs the tests load (msp off,

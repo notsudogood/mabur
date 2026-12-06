@@ -105,7 +105,8 @@ struct RadioCfg {
   // A bench switch for the 40 MHz stall (2026-10-23: 40 MHz frames held in
   // the chip 60-130 ms on an idle channel). Anything but "on" costs the RCF
   // uplink the collision protection carrier sense buys it.
-  std::string carrier_sense = "on";
+  // Uplink-slot experiment branch: "off" (the GS reports ride the slot).
+  std::string carrier_sense = "off";
   // 10 MHz rung (backlog item 10, ordered by the GS): with no RCF heard for
   // this long at 10 MHz the radio leaves 10 on its own (the GS does the same
   // when it stops hearing the drone). 0 = never; the 3 s failsafe still
@@ -427,8 +428,26 @@ struct NackDroneCfg {
   bool enh = true;
 };
 
+// Uplink-slot experiment (docs/uplink-slot-experiment.md, mabur/uplink_slot.h):
+// the drone beacons every interval_tu and its chip starts no frame from
+// setup_us before each TBTT until the hold after it -- a quiet window the
+// GS aims its RCFs into. The hold follows the op: the longest PPDU the op
+// can send (aggregate included) + margin_us, never below hold_us.
+// interval_tu must match the GS's [slot] interval_tu.
+struct SlotDroneCfg {
+  bool enable = true;
+  int interval_tu = 49;
+  int setup_us = 128;
+  int hold_us = 2500;
+  int margin_us = 400;
+  // Report where each RCF landed in the period every this many s (stderr
+  // "maburd slot:"); 0 = never.
+  int report_s = 10;
+};
+
 struct Config {
   RadioCfg radio;
+  SlotDroneCfg slot;
   FecCfg fec;
   EncoderCfg encoder;
   VencSectionCfg venc;

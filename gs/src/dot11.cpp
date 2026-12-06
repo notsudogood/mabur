@@ -10,23 +10,43 @@ namespace {
 constexpr size_t kDot11 = 24;
 constexpr uint8_t kSa[6] = {0x57, 0x42, 0x75, 0x05, 0xd6, 0x00};
 
+devourer::TxMode max_range_mode() {
+  devourer::TxMode m;
+  m.mode = devourer::TxMode::Mode::HT;
+  m.ht_mcs = 0;
+  m.bw_mhz = 20;
+  m.ldpc = true;
+  m.stbc = true;
+  return m;
+}
 const std::vector<uint8_t>& max_range_radiotap() {
+  static const std::vector<uint8_t> rt = devourer::build_stream_radiotap(max_range_mode());
+  return rt;
+}
+const std::vector<uint8_t>& max_range_radiotap_vo() {
   static const std::vector<uint8_t> rt = [] {
-    devourer::TxMode m;
-    m.mode = devourer::TxMode::Mode::HT;
-    m.ht_mcs = 0;
-    m.bw_mhz = 20;
-    m.ldpc = true;
-    m.stbc = true;
+    devourer::TxMode m = max_range_mode();
+    m.hw_queue = devourer::HwQueue::VO;
     return devourer::build_stream_radiotap(m);
   }();
   return rt;
 }
+std::vector<uint8_t> control_frame_with(const std::vector<uint8_t>& rt, uint16_t seq,
+                                        const uint8_t* body, size_t len);
 }  // namespace
+
+std::vector<uint8_t> build_control_frame_vo(uint16_t seq, const uint8_t* body, size_t len) {
+  return control_frame_with(max_range_radiotap_vo(), seq, body, len);
+}
 
 std::vector<uint8_t> build_control_frame(uint16_t seq, const uint8_t* body,
                                          size_t len) {
-  const auto& rt = max_range_radiotap();
+  return control_frame_with(max_range_radiotap(), seq, body, len);
+}
+
+namespace {
+std::vector<uint8_t> control_frame_with(const std::vector<uint8_t>& rt, uint16_t seq,
+                                        const uint8_t* body, size_t len) {
   std::vector<uint8_t> f(rt.size() + kDot11 + len);
   std::memcpy(f.data(), rt.data(), rt.size());
   uint8_t* d = f.data() + rt.size();
@@ -43,6 +63,7 @@ std::vector<uint8_t> build_control_frame(uint16_t seq, const uint8_t* body,
   if (len) std::memcpy(d + kDot11, body, len);
   return f;
 }
+}  // namespace
 
 bool sa_canonical(const uint8_t* dot11, size_t len) {
   return len >= 16 && std::memcmp(dot11 + 10, kSa, 6) == 0;

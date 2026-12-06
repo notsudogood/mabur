@@ -21,6 +21,9 @@
 #include "own_air.h"
 #include "scout_radio.h"
 #include "usb_late.h"
+#include "mabur/uplink_slot.h"
+#include <mutex>
+#include <optional>
 
 // Forward declarations for devourer types
 class WiFiDriver;
@@ -78,6 +81,16 @@ class RadioFrontend : public LinkCard {
     bool lean_verify = true;
     bool spur_ext = false;    // radio.spur_ext: devourer's 5880 MHz notch (8822E)
     int switch_rt_prio = 0;   // radio.switch_rt_prio (mabur/rt_boost.h)
+    // [slot] (config.h SlotGsCfg): uplink-slot experiment. enable = learn
+    // the drone's beacon grid and program VO (AIFS, no backoff, lifetime)
+    // at bring-up.
+    bool slot_enable = false;
+    int slot_interval_tu = 49;
+    int slot_aim_us = 1250;
+    int slot_lead_us = 1500;
+    int slot_lifetime_us = 1000;
+    int slot_vo_aifs_us = 30;
+    int slot_lock_timeout_ms = 1000;
   };
 
   RadioFrontend(Cfg cfg, BodyQueue& out);
@@ -96,6 +109,11 @@ class RadioFrontend : public LinkCard {
   uint64_t tx_fail() const override;    // send_control calls that returned false
   uint64_t foreign() const override;   // CRC-clean frames dropped by the SA filter
   bool send_control(const std::vector<uint8_t>& body) override;  // false pre-ready/on error
+  // Uplink slot (link_card.h). Thread-safe: the RX thread feeds the grid,
+  // the core loop asks, the slot sender thread sends.
+  std::optional<uint64_t> slot_submit_us(uint64_t now_us) const override;
+  bool send_control_slot(const std::vector<uint8_t>& body) override;
+  std::string slot_report() override;
   bool can_scout() const override { return true; }
 
   // ScoutRadio interface: the scout thread's control plane on this card.
@@ -167,6 +185,15 @@ class RadioFrontend : public LinkCard {
   std::atomic<uint64_t> tx_frames_{0};
   std::atomic<uint64_t> tx_fail_{0};
   uint16_t tx_seq_ = 0;
+  // Sends come from the core loop and (uplink slot) the slot sender thread.
+  std::mutex tx_mu_;
+  // Uplink slot: the drone's beacon grid in this card's TSF (RX thread
+  // feeds, others read; slot_mu_). slot_unwrap_ is RX-thread only.
+  mutable std::mutex slot_mu_;
+  mabur::slot::Grid slot_grid_{49};
+  mabur::slot::TsfUnwrap slot_unwrap_;
+  bool slot_vo_ok_ = false;          // VO programmed at bring-up
+  std::atomic<uint64_t> slot_sent_{0};
   std::shared_ptr<devourer::UsbDeviceLock> usb_lock_;
   std::atomic<uint64_t> own_{0};
   // Own video airtime: published copy of

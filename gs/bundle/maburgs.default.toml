@@ -419,3 +419,19 @@ sustained_ms         = 10000  # loss with no visible cause, averaged over this l
 sustained_loss_pct   = 0.5    # ...at or above this % = interfered (hop), unless the signal is weak or fading; 0 = off
 sustained_min_snr_db = 20     # ...and only while the signal-to-noise ratio is at least this (low SNR = range, the ladder's job)
 sustained_post_fec   = true   # count only loss error correction could not repair (true), or all loss before it (false)
+
+# UPLINK-SLOT EXPERIMENT (docs/uplink-slot-experiment.md): the drone beacons
+# every interval_tu and keeps quiet for a hold after each beacon; reports
+# (RCF) are aimed into that window on the radio's top-priority queue with no
+# backoff, and dropped if they have not gone out lifetime_us after reaching
+# the radio. interval_tu must match the drone's [slot]. Without the drone's
+# beacons reports go the normal way.
+[slot]
+enable          = true
+interval_tu     = 49
+aim_us          = 1250   # target, from the beacon's receive timestamp (half the drone's 2.5 ms minimum hold)
+lead_us         = 1500   # hand-off -> on air, plus the fastest USB delivery; tune on the bench
+lifetime_us     = 1000   # a report not on air this long after reaching the radio is dropped
+vo_aifs_us      = 30     # top-priority queue wait before sending (no random backoff)
+lock_timeout_ms = 1000   # no drone beacon this long = slot off until the next ones
+report_s        = 10     # every this many s, log the slot state ("maburgs slot:"); 0 = never

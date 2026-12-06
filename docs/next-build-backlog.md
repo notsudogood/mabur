@@ -828,6 +828,77 @@ crowded air. The chip's SNR readout is coarse, differs per card and tops
 out near 31-34 dB on our bench, so it can gate a probe but not replace
 the probe's measured loss.
 
+## 17. Hardware-timed uplink slot (Tipo Man's slot protocol; agreed 2026-12-06, later)
+
+Tipo Man's protocol, shared in the dev chat with his own bench numbers, a
+devourer PR to follow:
+- The drone's chip opens a quiet uplink slot on a fixed grid: its beacon
+  timer with a TBTT hold (`0x540`) every 49 TU, about 2 % of airtime. The
+  hold is the longest packet + 400 µs, so it grows at low MCS.
+- The GS fits that grid's period and phase from the chip timestamps of
+  the video it receives (`tsfl`).
+- The GS hands each report to its card ~0.2 ms early. The card's carrier
+  sense holds it until the air is quiet; VO AIFS 30 / CW 0 (`0x500`) wins
+  the slot over other stations; a 1 ms packet lifetime (`0x4C0`, enabled
+  in `0x426`) drops a report that missed it rather than firing it later.
+- The drone runs with carrier sense off.
+
+Reported: reports delivered 95.9-100 %, and no throughput cost from the
+slot below 96 % of capacity (72 runs, MCS0-3 at 20 MHz, 400-1400 B
+packets, no aggregation, synthetic 60 fps video, one channel, close range
+at -38...-41 dBm, not flown).
+
+How it differs from our listen window (`docs/feedback-repair-rollout.md`
+phases 3/3b, parked 2026-10-09):
+- The hold is the chip's, on a fixed grid, not a software hold after a
+  modelled burst end.
+- The GS's 4-7 ms reaction time stops mattering, and a missed slot never
+  becomes a random-phase blast.
+
+What it cannot change: the listen window showed that uplink loss at range
+is signal strength, not collisions (RCF heard 89 % vs 88 %), and a quiet
+slot does not make the uplink stronger.
+
+The case for it is capacity and self-inflicted loss, not uplink
+reliability:
+1. Raise the airtime budget (0.6 today, kept low so `RcfSlotter` finds
+   idle) for more video bitrate per rung.
+2. No more slot-timeout or NACK blasts on the GS cards
+   (`docs/tx-rx-timing.md` gaps 1, 3, 5).
+3. Drone CCA off without keying up into our own RCFs (the coupling behind
+   `docs/findings/2026-09-23-cca-on.md`).
+
+Fits badly as-is:
+- NACK needs faster turnaround than one slot per ~50 ms. More slots cost
+  airtime; or keep NACK out of the slot.
+- A-MPDU aggregates (up to 6 x 1405 B) make the hold per-rung and long at
+  the low rungs.
+- Video that meets the hold waits up to its length.
+- Drone CCA off steps on other 5 GHz users. UK/EU rules expect
+  listen-before-talk; the operator's call.
+
+Already in devourer:
+- per-frame `tsfl` timestamps;
+- damaged-frame pass-up (`DEVOURER_RX_KEEP_CORRUPTED`);
+- beacon/TBTT control on the 8812EU;
+- the 8812EU MAC init already writes `0x540`, `0x500` and `0x426`, so
+  making them runtime settings is small;
+- per-packet hardware queue (`TxMode::hw_queue`, from the turnaround
+  bench).
+
+Missing:
+- in devourer, the lifetime deadline applied to injected VO frames (his
+  patch P4);
+- in mabur, the GS grid tracker and the drone's per-rung hold.
+
+When picked up:
+1. Take his devourer PR.
+2. Put RCF in the slot behind a switch, off by default; NACK unchanged.
+3. Bench at 60 / 90 / 96 % airtime, slot on vs today's slotter: video
+   bitrate, e2e latency (a fuller frame period means later frames), RCF
+   delivery, video loss per GS card.
+4. Then drone CCA off, and range.
+
 ## Proposed, not yet agreed
 
 Gaps found while building gs8 / d8. Ask before scheduling.

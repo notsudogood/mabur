@@ -152,7 +152,9 @@ returned: ≤ about 2 s (battery-pull bench: ≤ 2.0 s).
 | err WriteError | `… VTX FAULT` |
 | err Disabled | `… VTX OFF` |
 
-The GS-only fault text is `● REC FAULT` (`● REC GS FAULT` while a VTX state is also shown). With `gs` among the
+The GS-only fault text is `● REC FAULT` (`● REC GS FAULT` while a VTX state is also shown), and a GS card
+under `dvr.reserve_mb` reads `● REC FULL` (`GS FULL`). With `gs` among the targets the GS card's free space
+follows the GS clock or FAULT (`● REC GS 01:01 3.2G VTX NO CARD`; `docs/observability.md`). With `gs` among the
 targets, the clock is the GS DVR's clock. With `vtx` alone, it counts from
 the drone's first `Recording` report of this press.
 

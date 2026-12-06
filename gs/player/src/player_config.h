@@ -14,6 +14,11 @@ struct DvrCfg {
   // configured is a player that never records, by a simpler route.
   bool autostart = true;
   std::string dir = "/media/dvr";
+  // Free space (MiB) the recorder leaves on dvr.dir's card: under it the
+  // recording stops (OSD "REC FULL") and will not start. The debug logs
+  // share the card -- GS session 0047's recording filled it 50 s after
+  // arming, and every log larger than a few KB stopped with it.
+  int reserve_mb = 512;
   int fragment_ms = 1000;
   // "raw"    — remux the received AUs untouched (byte-exact, the default).
   // "burned" — transcode with the MSP OSD composited in by the encoder.

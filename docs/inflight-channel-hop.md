@@ -206,9 +206,9 @@ kEvRaised/kEvBlocked/kEvStarved/kEvSustained`):
 |---|---|---|
 | impaired | link pre-FEC loss % > `loss_pct` **or** (recovered count > `recovered_x` × its 5 s trailing mean **and** recovered count >= `recovered_min`) **or** `starved` **or** `sustained` | `hop.verdict.loss_pct` (3.0), `recovered_x` (3.0), `recovered_min` (8) |
 | weak | best card's RSSI < `weak_rssi_dbm` **and** SNR < `weak_snr_db` (RSSI alone when that card has no real SNR — `snr_valid` false on a CPE510 relay) | `weak_rssi_dbm` (−78), `weak_snr_db` (12) |
-| fading | best card's RSSI more than `fading_drop_db` below its frozen/trailing reference | `fading_drop_db` (6) |
-| contended | any card's foreign frames/s > `foreign_pps` | `foreign_pps` (50) |
-| raised | any card's FA/s > `fa_pps` | `fa_pps` (100) |
+| fading | best card's RSSI more than `fading_drop_db` below its frozen/trailing reference (the median over `fading_ref_ms`) | `fading_drop_db` (6), `fading_ref_ms` (20000) |
+| contended | every valid card's foreign frames/s > `foreign_pps` (any one card when `all_cards = false`) | `foreign_pps` (50), `all_cards` (true) |
+| raised | every valid card's FA/s > `fa_pps` (any one card when `all_cards = false`) | `fa_pps` (100), `all_cards` (true) |
 | blocked | the MINIMUM, across cards with a busy reading, of that card's NHM busy % minus its own reconstructed airtime % >= `blocked_pct` | `busy_dbm` (−83), `blocked_pct` (50) |
 | starved (0x40) | at least one card valid this window and **zero** own frames on every valid card (`VerdictLinkIn::starved`, set in `main.cpp`'s per-card loop), **or** the window's AU count (`VerdictLinkIn::au_count`, the `au_seq` delta) < `starved_frac` × its trailing mean, when that mean is >= 2 AUs/window | `starved_frac` (0.25; 0 = zero-frames rule only) |
 | sustained (0x80) | the mean pre-FEC loss over the last `sustained_ms` of **valid** windows (`VerdictLinkIn::loss_valid`; a hop's blanked windows are skipped) is >= `sustained_loss_pct`, the history is full, **and** the best card's measured SNR is >= `sustained_min_snr_db` (never on a card without a real SNR). The history is a property of the channel: it is fed frozen or not, and cleared when a hop order is placed (`forget_loss()`), when a hop lands (`reset()`) and at a new session | `sustained_ms` (10000), `sustained_loss_pct` (0.5; 0 = off), `sustained_min_snr_db` (20) |
@@ -258,6 +258,39 @@ dropped by `HopVerdict::new_session()`, which `main.cpp` calls on the
 the frame rate before an outage is no baseline for the session after it.
 A mean under 2 AUs/window is no baseline and disables the
 term; 60→30 fps low-power is a 0.5 drop, so keep `starved_frac` below it.
+
+**Both cards, and a 20 s fade reference (2026-12-06, gs26).** Two false
+`interfered` calls in flight, both in fades
+(`docs/findings/2026-12-06-sessions-0045-0047-fades-hops-sd.md`). (1) GS
+session 0045, 191.5 s: the only evidence was card 1's false detections
+(17–19 per window against card 0's 1–2); the 2-of-3 trigger hopped
+132 → 36, which was 6–8 dB weaker for that flight. The hop cost ~1 s of
+video, the 10 MHz fallback and 19 s on MCS0. Card 1 read 3–7× card 0's
+false detections across two sessions, whichever card was stronger, so
+`contended` and `raised` now need every valid card to see it, the rule
+`blocked` already had (`all_cards`, default true; a mid-dwell card does
+not veto). (2) Session 0046, 412.4 s: a range fade took ~10 s to reach
+−77…−83 dBm, the 5 s reference had sunk with it, `fading` let go, and the
+link at MCS0 losing 8–13 % read `interfered` for 7 windows (pinned, so
+nothing hopped). The RSSI reference is now the median over `fading_ref_ms`
+(20 s); the recovered and AU references stay 5 s. Replayed over the
+logged V windows of sessions 0045–0047 (the replay reproduces the logged
+verdict on every `interfered` window: 37/37, 8/8, 1/1): 0046's 8
+`interfered` windows and 0047's 1 read `unknown`, and 0045's 191.5 s
+trigger goes. Counterparts: the reference is a 200 ms sideport
+approximation (it agrees with the logged `fading` bit on 151/158 and 45/52
+windows); interference that arrives while the signal is also falling now
+reads `unknown` for up to ~10 s; a transmitter or noise source only one
+card can hear no longer counts. Unchanged on purpose: 0045's two hops at
+205.5 s and 209.0 s, drone a few metres away under a metal roof (−28 to
+−45 dBm, 3–47 % loss, both cards 70–1100 false detections per window).
+Both cards agree there, and the DJI O4 bench case reads the same way (both
+cards 170–930/s at −48 dBm, `docs/findings/2026-09-14-chanmig-spike.md`),
+so a "strong signal, ignore false detections" gate would blind the
+verdict to it. Pinned by `one_cards_false_detections_alone_are_not_raised`,
+`one_cards_foreign_frames_alone_are_not_contended`,
+`all_cards_ignores_a_card_without_a_reading` and
+`slow_range_fade_stays_fading_on_the_long_reference`.
 
 **`blocked` and NHM busy.** The other evidence bits come from the preamble
 detector (`foreign`, `fa`) or RSSI/SNR, so an interferer that fills airtime
@@ -344,15 +377,16 @@ channel 64 at 216 s, and never on its channel 112, on the whole of the
 0 of about 5,800 clean-channel samples. Counterpart: the threshold was
 chosen from the first two of those flights, so only the third is an
 out-of-sample check, and the replay used the sideport's loss figure, not
-the verdict's own window. The SNR guard exists because a slow range fade
-is absorbed into the 5 s RSSI reference while windows stay clean, so it
+the verdict's own window. The SNR guard exists because a range fade
+slower than the `fading_ref_ms` RSSI reference is absorbed into it while
+windows stay clean, so it
 can read "not fading" by the time loss starts: loss at >= 20 dB SNR is
 not range. Pinned by `sustained_loss_with_no_visible_cause_is_interfered`,
 `sustained_loss_at_low_snr_never_hops`,
 `sustained_loss_that_turns_into_a_fade_stops_triggering` and
 `forget_loss_needs_a_full_new_history` (`tests/test_hop_verdict.cpp`).
 
-**References.** Per card, a 5 s trailing median of RSSI; link-level, the 5 s
+**References.** Per card, a trailing median of RSSI over `fading_ref_ms` (20 s); link-level, the 5 s
 trailing mean of the FEC recovered rate; both frozen at the first impaired
 window, along with `ref_rung` (the ladder's rung at that instant), so the
 interferer cannot raise its own baseline mid-episode. A card with no
@@ -904,8 +938,10 @@ recovered_x          = 3.0
 weak_rssi_dbm        = -78
 weak_snr_db          = 12
 fading_drop_db       = 6
+fading_ref_ms        = 20000
 foreign_pps          = 50
 fa_pps               = 100
+all_cards            = true
 busy_dbm             = -83     # now radio.scan.busy_dbm (2026-10-04)
 blocked_pct          = 50      # now radio.scan.blocked_pct (2026-10-04)
 recovered_min        = 8
@@ -954,8 +990,10 @@ unknown keys fail boot:
 | `hop.verdict.weak_rssi_dbm` | −110 – −20 |
 | `hop.verdict.weak_snr_db` | 0–40 |
 | `hop.verdict.fading_drop_db` | 1–40 |
+| `hop.verdict.fading_ref_ms` | 1000–120000 |
 | `hop.verdict.foreign_pps` | 1–100000 |
 | `hop.verdict.fa_pps` | 1–100000 |
+| `hop.verdict.all_cards` | true / false |
 | `radio.scan.busy_dbm` (was `hop.verdict.busy_dbm`) | −104 – −70, must sit on an `nf::kNhmAbsThDbm` bucket edge |
 | `radio.scan.blocked_pct` (was `hop.verdict.blocked_pct`) | 1.0–100.0 |
 | `hop.verdict.starved_frac` | 0.0–1.0 (0 = zero-own-frames rule only) |

@@ -66,6 +66,7 @@ VerdictOut HopVerdict::window(double now_ms, const std::vector<VerdictCardIn>& c
                               const VerdictLinkIn& link, int rung) {
   const double w_s = cfg_.window_ms / 1000.0;
   const size_t hist_n = static_cast<size_t>(std::max(1, 5000 / cfg_.window_ms));
+  const size_t rssi_n = static_cast<size_t>(std::max(1, cfg_.verdict.fading_ref_ms / cfg_.window_ms));
   // best card = highest RSSI among valid cards
   int best = -1;
   for (size_t i = 0; i < cards.size(); ++i)
@@ -148,18 +149,31 @@ VerdictOut HopVerdict::window(double now_ms, const std::vector<VerdictCardIn>& c
   // so requiring every reading card to agree needs an interferer that all
   // of them can see, not a receive-weak diversity path. No card with a
   // reading -> not blocked (same as today).
+  //
+  // contended/raised: every valid card has to see it (hv.all_cards, the
+  // minimum across cards) or any one card (false). One card's own count is
+  // that card's front end, not the channel -- the cards share the air.
   bool have_busy_reading = false;
   double min_foreign_busy_pct = 0.0;
+  bool all_contended = true, all_raised = true;
   for (const auto& c : cards) {
     if (!c.valid) continue;
-    contended = contended || c.foreign / w_s > hv.foreign_pps;
-    raised = raised || c.fa / w_s > hv.fa_pps;
+    const bool c_contended = c.foreign / w_s > hv.foreign_pps;
+    const bool c_raised = c.fa / w_s > hv.fa_pps;
+    contended = contended || c_contended;
+    raised = raised || c_raised;
+    all_contended = all_contended && c_contended;
+    all_raised = all_raised && c_raised;
     if (c.busy_valid) {
       const double foreign_pct = std::max(c.nhm_busy_pct - c.own_air_pct, 0.0);
       min_foreign_busy_pct = have_busy_reading ? std::min(min_foreign_busy_pct, foreign_pct)
                                                 : foreign_pct;
       have_busy_reading = true;
     }
+  }
+  if (hv.all_cards) {   // best >= 0 above: at least one card was valid
+    contended = all_contended;
+    raised = all_raised;
   }
   blocked = have_busy_reading && min_foreign_busy_pct >= busy_.blocked_pct;
   o.evidence = (impaired ? kEvImpaired : 0) | (weak ? kEvWeak : 0) | (fading ? kEvFading : 0) |
@@ -207,7 +221,7 @@ VerdictOut HopVerdict::window(double now_ms, const std::vector<VerdictCardIn>& c
     for (int i = 0; i < n_cards_ && i < (int)cards.size(); ++i)
       if (cards[i].valid) {
         rssi_hist_[i].push_back(cards[i].rssi_dbm);
-        if (rssi_hist_[i].size() > hist_n) rssi_hist_[i].pop_front();
+        if (rssi_hist_[i].size() > rssi_n) rssi_hist_[i].pop_front();
       }
     rec_hist_.push_back(link.recovered);
     if (rec_hist_.size() > hist_n) rec_hist_.pop_front();

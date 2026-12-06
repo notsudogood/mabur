@@ -62,24 +62,36 @@ TEST(recorder_that_never_started_is_a_fault_not_armed) {
   CHECK(t.update(in, 1000).kind == RecState::Kind::kFault);
 }
 
-// A card that is already full when the session starts must fault
+// A card that is already full when the session starts must read FULL
 // immediately, not sit at ARMED waiting for a file that cannot be written.
-TEST(low_space_faults_before_the_file_is_ever_open) {
+TEST(full_card_reads_full_before_the_file_is_ever_open) {
   RecTracker t;
   RecTracker::Inputs in;
   in.open = false;
-  in.low_space = true;
-  CHECK(t.update(in, 1000).kind == RecState::Kind::kFault);
+  in.full = true;
+  CHECK(t.update(in, 1000).kind == RecState::Kind::kFull);
 }
 
-TEST(low_space_faults_a_running_recording_too) {
+TEST(full_card_reads_full_on_a_running_recording_too) {
   RecTracker t;
   uint64_t now = 1000;
   CHECK(t.update(healthy(10, 10), now).kind == RecState::Kind::kRecording);
   now += 1000;
   RecTracker::Inputs in = healthy(20, 20);
-  in.low_space = true;
-  CHECK(t.update(in, now).kind == RecState::Kind::kFault);
+  in.full = true;
+  CHECK(t.update(in, now).kind == RecState::Kind::kFull);
+}
+
+// GS session 0047: the card filled 50 s after arming and the OSD said
+// "REC FAULT", which the pilot could not tell from a broken recorder. A
+// full card also makes the recorder fail; the cause is what is shown.
+// Revert (broken judged first): this reads kFault.
+TEST(full_card_wins_over_broken) {
+  RecTracker t;
+  RecTracker::Inputs in;
+  in.broken = true;
+  in.full = true;
+  CHECK(t.update(in, 1000).kind == RecState::Kind::kFull);
 }
 
 // Deviation 7's case: the link dies, so no AUs arrive, so no samples are

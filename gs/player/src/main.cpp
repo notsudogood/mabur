@@ -15,6 +15,7 @@
 #include <dirent.h>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -128,8 +129,8 @@ void usage() {
                "            is the host e2e's OSD pixel-path gate.)\n"
                "       maburplay --gs-render <snap.json> --out-gs <out.bin>\n"
                "                 [--gsfont F] [--screen WxH] [--stale]\n"
-               "                 [--rec recording|armed|fault] "
-               "[--rec-elapsed N]\n"
+               "                 [--rec recording|armed|fault|full] "
+               "[--rec-elapsed N] [--rec-free GIB]\n"
                "                 [--fps N] [--jit N] [--mbps N] [--res WxH]\n"
                "                 [--lat P50/P99]\n"
                "           (test support: render one stats-sideport snapshot\n"
@@ -483,6 +484,8 @@ int main(int argc, char** argv) {
         ps.mbps = std::atof(argv[++i]);
       } else if (a == "--rec-elapsed" && i + 1 < argc) {
         ps.rec.elapsed_s = std::atoi(argv[++i]);
+      } else if (a == "--rec-free" && i + 1 < argc) {
+        ps.rec.free_gib = std::atof(argv[++i]);
       } else if (a == "--rec" && i + 1 < argc) {
         // An unrecognised state is rejected rather than silently defaulted:
         // a typo would otherwise produce a dump that still looks like a
@@ -494,6 +497,8 @@ int main(int argc, char** argv) {
           ps.rec.kind = maburplay::RecState::Kind::kArmed;
         } else if (r == "fault") {
           ps.rec.kind = maburplay::RecState::Kind::kFault;
+        } else if (r == "full") {
+          ps.rec.kind = maburplay::RecState::Kind::kFull;
         } else {
           usage();
           return 2;
@@ -1116,6 +1121,30 @@ int main(int argc, char** argv) {
   // dvr.target: which recorders the button drives.
   const bool rec_gs = cfg.dvr.target != "vtx";
   const bool rec_vtx = cfg.dvr.target != "gs";
+  // dvr.reserve_mb: the GS card's free space under it stops the recording
+  // (the debug logs share the card) and keeps it stopped -- no autostart,
+  // hotplug or deferred burned start, no file roll -- until the record
+  // button is pressed again. The OSD reads FULL meanwhile. statvfs failing
+  // is not a full card: that reads "unknown" and changes nothing.
+  bool rec_full = false;
+  uint64_t reserve_mark_ms = 0;   // the no-overlay reserve check's 1 Hz mark
+  const uint64_t rec_reserve_bytes = static_cast<uint64_t>(cfg.dvr.reserve_mb) * 1024 * 1024;
+  auto card_free_bytes = [&]() -> std::optional<uint64_t> {
+    struct statvfs vfs {};
+    if (::statvfs(cfg.dvr.dir.c_str(), &vfs) != 0) return std::nullopt;
+    return static_cast<uint64_t>(vfs.f_bavail) * static_cast<uint64_t>(vfs.f_frsize);
+  };
+  auto card_full = [&](const char* when) {
+    const std::optional<uint64_t> f = card_free_bytes();
+    if (!f || *f >= rec_reserve_bytes) return false;
+    std::fprintf(stderr,
+                 "maburplay: rec: card full %s (%llu MiB free on %s, reserve %d MiB) -- not "
+                 "recording, so the flight logs keep room\n",
+                 when, static_cast<unsigned long long>(*f >> 20), cfg.dvr.dir.c_str(),
+                 cfg.dvr.reserve_mb);
+    return true;
+  };
+  if (rec_on && rec_gs) rec_full = card_full("at start");
   maburplay::CoreControlClient core_ctl;
   if (!core_ctl.open(maburgs::kRecControlPort))
     std::fprintf(stderr,
@@ -1354,7 +1383,7 @@ int main(int argc, char** argv) {
   // first iteration that sees a frame. Leaving it unbuilt on either path
   // would mean a lit screen, playing video, and nothing recorded.
   auto start_burn_if_needed = [&]() {
-    if (burn || !burned_mode || !rec_on || !rec_gs || !presenter) return;
+    if (burn || !burned_mode || !rec_on || !rec_gs || rec_full || !presenter) return;
     // The record size: dvr.burned.size, or (0x0) the decoded picture's
     // size now. A later change of the decoded size (a rung change) does not
     // restart the recorder: its stage scales every frame of another size to
@@ -1449,7 +1478,7 @@ int main(int argc, char** argv) {
   // rec_gs: with dvr.target "vtx" the GS recorder is never started, so
   // its absence is not news. Nor is a deferred start's (it waits for the
   // first decoded frame and said so).
-  if (rec_on && rec_gs && burned_mode && !burn && !burn_deferred) {
+  if (rec_on && rec_gs && burned_mode && !burn && !burn_deferred && !rec_full) {
     if (presenter) {
       // A real recorder failure: BurnRecorder::start() already logged why.
       std::fprintf(stderr,
@@ -1593,7 +1622,7 @@ int main(int argc, char** argv) {
   // Autostart: dvr.autostart armed rec_on before this point (see rec_on's
   // declaration above), but the actual start() call has to wait until here,
   // where bcfg is in scope.
-  if (rec_on && rec_gs && !burned_mode) {
+  if (rec_on && rec_gs && !rec_full && !burned_mode) {
     start_raw();
     core_ctl.send_line("refresh dvr");
   }
@@ -1610,6 +1639,10 @@ int main(int argc, char** argv) {
       std::fprintf(stderr, "maburplay: rec: START (vtx only)\n");
       return;
     }
+    // A press is a fresh decision: re-read the card. Still under the
+    // reserve = the OSD reads FULL and nothing starts.
+    rec_full = card_full("at START");
+    if (rec_full) return;
 #ifdef MABUR_PLAYER_HW
     if (burned_mode) {
       start_burn_if_needed();
@@ -1646,6 +1679,7 @@ int main(int argc, char** argv) {
   auto rec_stop = [&]() {
     if (!rec_on) return;
     rec_on = false;
+    rec_full = false;
     if (!rec_gs) {
       std::fprintf(stderr, "maburplay: rec: STOP (vtx only)\n");
       return;
@@ -1681,6 +1715,33 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "maburplay: rec: STOP (no recorder was running)\n");
   };
 
+  // dvr.reserve_mb crossed mid-recording: stop here, before the card fills
+  // and takes the flight logs with it. Stays stopped until the record
+  // button (rec_full gates every restart path); the OSD reads FULL.
+  auto stop_if_card_full = [&](uint64_t free_bytes) {
+    if (free_bytes >= rec_reserve_bytes || !rec_on || !rec_gs || rec_full) return;
+    rec_full = true;
+    std::fprintf(stderr,
+                 "maburplay: rec: card full (%llu MiB free on %s, reserve %d MiB) -- recording "
+                 "stopped, so the flight logs keep room\n",
+                 static_cast<unsigned long long>(free_bytes >> 20), cfg.dvr.dir.c_str(),
+                 cfg.dvr.reserve_mb);
+    if (!burned_mode) {
+      const unsigned long long n = dvr.samples();
+      dvr.stop();
+      osd_rec.stop();
+      std::fprintf(stderr, "maburplay: rec: STOP (card full, %llu samples)\n", n);
+      return;
+    }
+#ifdef MABUR_PLAYER_HW
+    if (burn) {
+      const uint64_t n = stop_burn();
+      std::fprintf(stderr, "maburplay: rec: STOP (card full, %llu frames)\n",
+                   static_cast<unsigned long long>(n));
+    }
+#endif
+  };
+
   // Decoder input.
   // AuRouter is the ring sink: the sid-0 join gate (this encoder's GDR+SVC-T
   // config emits ONE real IRAP per session -- a mid-session join treats the
@@ -1703,7 +1764,7 @@ int main(int argc, char** argv) {
     // !burned_mode: in burned mode the BurnRecorder owns the recording. RawDvr
     // applies the raw path's rules itself (complete AUs only, file begins at a
     // parameter-set AU) and ignores AUs while not armed.
-    if (rec_on && !burned_mode && rec_gs && !n.au.empty()) {
+    if (rec_on && !burned_mode && rec_gs && !rec_full && !n.au.empty()) {
       if (osd_rec_on && osd_t0_ms == 0 && n.decodable &&
           mabur::au_is_irap(n.au.data(), n.au.size()))
         osd_t0_ms = mono_ms();
@@ -2400,7 +2461,7 @@ int main(int argc, char** argv) {
       // A fresh low-power report that differs from the last fresh one is an
       // arm/disarm edge; unknown (stale) reports neither split nor reset.
       if (lp != maburplay::RateMatch::LowPower::kUnknown) {
-        if (cfg.dvr.split_at_arm && rec_on && rec_gs && !burned_mode && dvr.files() > 0 &&
+        if (cfg.dvr.split_at_arm && rec_on && rec_gs && !rec_full && !burned_mode && dvr.files() > 0 &&
             last_low_power != maburplay::RateMatch::LowPower::kUnknown && lp != last_low_power)
           roll_raw(lp == maburplay::RateMatch::LowPower::kNo
                        ? "drone armed (full frame rate)"
@@ -2533,7 +2594,7 @@ int main(int argc, char** argv) {
           // never started -- autostart:false) has nothing to report here, and
           // saying otherwise would be a false alarm on every late display. A
           // deferred start (no decoded frame yet) said so and is retried.
-          if (rec_on && rec_gs && burned_mode && !burn && !burn_deferred)
+          if (rec_on && rec_gs && burned_mode && !burn && !burn_deferred && !rec_full)
             std::fprintf(stderr,
                          "maburplay: display acquired but the burned recorder did not start -- "
                          "NOTHING is being recorded\n");
@@ -2809,14 +2870,16 @@ int main(int argc, char** argv) {
 #endif
         }
         // Polled at this same 1 Hz, and BEFORE the file exists: a card that
-        // is already full must fault rather than sit at ARMED forever.
+        // is already full must read FULL rather than sit at ARMED forever.
+        double free_gib = -1.0;
         {
-          struct statvfs vfs {};
-          if (::statvfs(cfg.dvr.dir.c_str(), &vfs) == 0) {
-            const uint64_t free_bytes = (uint64_t)vfs.f_bavail * (uint64_t)vfs.f_frsize;
-            rin.low_space = free_bytes < 64ull * 1024 * 1024;
+          const std::optional<uint64_t> free_bytes = card_free_bytes();
+          if (free_bytes) {
+            free_gib = static_cast<double>(*free_bytes) / (1024.0 * 1024.0 * 1024.0);
+            rin.full = *free_bytes < rec_reserve_bytes;
+            stop_if_card_full(*free_bytes);
           } else if (!statvfs_warned) {
-            // A failed syscall is not evidence of a full disk, so low_space
+            // A failed syscall is not evidence of a full disk, so `full`
             // stays false and the state is left alone. Said once; retried
             // silently thereafter.
             statvfs_warned = true;
@@ -2827,6 +2890,7 @@ int main(int argc, char** argv) {
           }
         }
         gs_ps.rec = gs_rec.update(rin, now_ms);
+        gs_ps.rec.free_gib = free_gib;
         {
           // VTX leg from the drone's drone.rec via maburgs.
           const maburplay::GsSnapshot& snap = gs_src->snapshot();
@@ -2843,6 +2907,13 @@ int main(int argc, char** argv) {
         }
 
       }
+    }
+    // The same 1 Hz reserve check for a player without the GS overlay: the
+    // OSD block above runs it only while gs_src exists, and a recorder with
+    // no OSD must still stop before the card fills.
+    if (!gs_src && mono_ms() - reserve_mark_ms >= 1000) {
+      reserve_mark_ms = mono_ms();
+      if (const std::optional<uint64_t> f = card_free_bytes()) stop_if_card_full(*f);
     }
 #ifdef MABUR_PLAYER_HW
     // Player tail-latency aggregates + regulator line, 1 Hz. Deliberately

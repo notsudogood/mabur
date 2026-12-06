@@ -595,7 +595,16 @@ TEST(hop_defaults_when_absent) {
   CHECK(maburgs::load_config(write_tmp("[hop]\nwindow_ms = 150\n")).hop.confirm_ms == 1000);
   CHECK(cfg.hop.max_hops_per_min == 4 && cfg.hop.backoff_ms == 30000 && cfg.hop.one_card_repeats == 5);
   CHECK(cfg.hop.verdict.loss_pct == 3.0 && cfg.hop.verdict.fa_pps == 100 && cfg.hop.verdict.weak_rssi_dbm == -78);
+  CHECK(cfg.hop.verdict.fading_ref_ms == 20000 && cfg.hop.verdict.all_cards);
   CHECK(cfg.radio.scan.busy.busy_dbm == -83 && cfg.radio.scan.busy.blocked_pct == 50.0);
+}
+TEST(verdict_fade_reference_and_all_cards_parse) {
+  auto cfg = maburgs::load_config(write_tmp("[hop.verdict]\nfading_ref_ms = 5000\nall_cards = false\n"));
+  CHECK(cfg.hop.verdict.fading_ref_ms == 5000 && !cfg.hop.verdict.all_cards);
+  bool threw = false;
+  try { maburgs::load_config(write_tmp("[hop.verdict]\nfading_ref_ms = 500\n")); }   // < 1000
+  catch (const std::runtime_error& e) { threw = std::string(e.what()).find("fading_ref_ms") != std::string::npos; }
+  CHECK(threw);
 }
 // Pin is static. The mode knob is radio.channel alone; the busy-air thresholds
 // belong to every measurer, so they live under radio.scan. Removed keys fail

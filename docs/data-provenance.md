@@ -168,6 +168,17 @@ Chronological; each line names the section below that carries the detail.
   frames): one landing ahead of the drone's mark could stall the card's
   expected count for up to ~1.2 s, so per-card `loss_pct` read wrong for
   that time in earlier recordings with NACK on or a calibration run.
+- gs26 — the channel-health verdict (scan.log `V`, sideport
+  `hop.verdict`) changes meaning: `contended` and `raised` (evidence 0x08,
+  0x10) need every valid card from gs26 (`hop.verdict.all_cards`), and
+  `fading` (0x04) compares against a 20 s RSSI median
+  (`hop.verdict.fading_ref_ms`; 5 s before). Fewer windows read
+  `interfered` in a fade or with one noisy card, so `interfered` counts and
+  hop orders across gs25/gs26 measure different rules; the V line format is
+  unchanged. The GS recorder stops itself under `dvr.reserve_mb` (512 MiB
+  free) from gs26: recordings end early on a nearly full card instead of
+  running it to zero, and the logs beside them no longer stop when it
+  fills (GS session 0047's did).
 
 ## 2026-09-23 — `link.pre_fec_loss` scale break, twice
 

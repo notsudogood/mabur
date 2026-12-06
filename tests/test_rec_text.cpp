@@ -88,8 +88,83 @@ TEST(parse_rec_target_takes_exactly_the_three_dvr_target_values) {
   CHECK(maburplay::parse_rec_target("both", &t) && t == RecTarget::kBoth);
   CHECK(!maburplay::parse_rec_target("GS", &t));
   CHECK(!maburplay::parse_rec_target("", &t));
-  CHECK(std::string(maburplay::rec_worst(RecTarget::kGs)) == kDot + " REC FAULT");
+  CHECK(std::string(maburplay::rec_worst(RecTarget::kGs)) == kDot + " REC FAULT 999G");
   CHECK(std::string(maburplay::rec_worst(RecTarget::kBoth)) == maburplay::kRecWorst);
+}
+
+// ---- free space on the GS card (GS session 0047: "REC FAULT" was a full
+// card, and nothing on screen said so)
+TEST(free_space_formats_in_four_glyphs_at_most) {
+  using maburplay::fmt_free_gib;
+  CHECK(fmt_free_gib(-1.0).empty());
+  CHECK(fmt_free_gib(0.0) == "0.0G");
+  CHECK(fmt_free_gib(0.96) == "0.9G");   // truncated: never rounds up past the reserve
+  CHECK(fmt_free_gib(3.27) == "3.2G");
+  CHECK(fmt_free_gib(9.99) == "9.9G");
+  CHECK(fmt_free_gib(10.0) == "10G");
+  CHECK(fmt_free_gib(118.7) == "118G");
+  CHECK(fmt_free_gib(5000.0) == "999G");
+}
+
+TEST(gs_recording_shows_free_space_after_the_clock) {
+  auto r = gs(RecState::Kind::kRecording, 767);
+  r.free_gib = 3.2;
+  auto t = rec_text(r);
+  CHECK(t.text == kDot + " REC 12:47 3.2G");
+  CHECK(t.rgb == tok::kTextPrimary);
+  CHECK(t.aux == 1);
+  r.free_gib = -1.0;   // unknown: exactly the field before free space existed
+  CHECK(rec_text(r).text == kDot + " REC 12:47");
+}
+
+// A FAULT that is not the card says how much room there is, so the two
+// are never confused.
+TEST(gs_fault_shows_free_space) {
+  auto r = gs(RecState::Kind::kFault);
+  r.free_gib = 41.0;
+  CHECK(rec_text(r).text == kDot + " REC FAULT 41G");
+  CHECK(rec_text(r).rgb == tok::kStatusCaution);
+}
+
+TEST(gs_full_reads_full_in_caution) {
+  auto r = gs(RecState::Kind::kFull);
+  r.free_gib = 0.4;
+  auto t = rec_text(r);
+  CHECK(t.text == kDot + " REC FULL");
+  CHECK(t.rgb == tok::kStatusCaution);
+  CHECK(t.aux == 0);
+  r.vtx = RecState::Vtx::kRecording; r.vtx_elapsed_s = 9;
+  CHECK(rec_text(r).text == kDot + " REC VTX 00:09 GS FULL");
+}
+
+TEST(free_space_is_the_gs_cards_only) {
+  auto r = gs(RecState::Kind::kArmed);
+  r.gs_target = false;
+  r.free_gib = 3.2;
+  r.vtx = RecState::Vtx::kRecording; r.vtx_elapsed_s = 5;
+  CHECK(rec_text(r).text == kDot + " REC VTX 00:05");
+  r = gs(RecState::Kind::kRecording, 61);
+  r.free_gib = 3.2;
+  r.vtx = RecState::Vtx::kNoCard;
+  CHECK(rec_text(r).text == kDot + " REC GS 01:01 3.2G VTX NO CARD");
+}
+
+TEST(worst_case_covers_free_space) {
+  using maburplay::RecTarget;
+  for (double gib : {0.4, 9.9, 999.0}) {
+    auto r = gs(RecState::Kind::kFault);
+    r.free_gib = gib;
+    CHECK(rec_text(r).text.size() <= std::string(maburplay::rec_worst(RecTarget::kGs)).size());
+    r = gs(RecState::Kind::kRecording, 5999);
+    r.free_gib = gib;
+    CHECK(rec_text(r).text.size() <= std::string(maburplay::rec_worst(RecTarget::kGs)).size());
+    r.vtx = RecState::Vtx::kNoCard;
+    CHECK(rec_text(r).text.size() <= std::string(maburplay::kRecWorst).size());
+    r = gs(RecState::Kind::kFault);
+    r.free_gib = gib;
+    r.vtx = RecState::Vtx::kNoCard;
+    CHECK(rec_text(r).text.size() <= std::string(maburplay::kRecWorst).size());
+  }
 }
 
 MTEST_MAIN

@@ -66,8 +66,22 @@ struct HopVerdictCfg {
   int weak_rssi_dbm = -78;
   int weak_snr_db = 12;
   int fading_drop_db = 6;
+  // How far back the best card's RSSI reference reaches (median of the
+  // unfrozen windows in this span). A range fade takes 10 s and more to
+  // develop; with 5 s the reference sank with it and `fading` let go while
+  // the signal was still 30 dB down (GS session 0046 412 s, -77 to -83 dBm
+  // at MCS0, read `interfered`). The recovered and AU references stay 5 s.
+  int fading_ref_ms = 20000;
   int foreign_pps = 50;
   int fa_pps = 100;
+  // `contended` and `raised` need every card that has a reading this window
+  // to see it (the minimum across valid cards, as `blocked` already does).
+  // GS cards sit centimetres apart: a real transmitter or noise source
+  // reaches both. One card's own count is that card: session 0045's hop at
+  // 191.5 s rode card 1's 17-19 false detections per window against card
+  // 0's 1-2, and card 1 read 3-7x card 0 through two sessions whichever was
+  // stronger. false = any card (the rule before gs26).
+  bool all_cards = true;
   // AU rate below this fraction of the trailing per-window AU mean reads
   // `starved` even when a trickle of own frames still arrives (bench
   // session 0232: 5-30 own frames/s under a long-frame jam).
@@ -84,8 +98,8 @@ struct HopVerdictCfg {
   double sustained_loss_pct = 0.5;
   // ...and only while the best card's measured SNR is at least this: loss
   // at high SNR is not a range problem (channel 64 lost at 33-40 dB), while
-  // a slow fade is absorbed into the 5 s RSSI reference and never reads
-  // `fading`. A card without a real SNR (relay) never satisfies it.
+  // a fade slower than the fading_ref_ms RSSI reference is absorbed into it
+  // and never reads `fading`. A card without a real SNR (relay) never satisfies it.
   int sustained_min_snr_db = 20;
   // What the sustained-loss mean is taken over (backlog item 7, 2026-10-20):
   // true = post-FEC loss only (source symbols the decoder abandoned: video

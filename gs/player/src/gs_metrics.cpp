@@ -32,10 +32,16 @@ void AuJitter::on_tick(uint64_t now_ms) {
 
 RecState RecTracker::update(const Inputs& in, uint64_t now_ms) {
   RecState out;
-  // low_space is judged BEFORE `open`, so a card that is already full when
-  // the session starts reads FAULT rather than sitting at ARMED forever
-  // waiting for a file that will never be written.
-  if (in.broken || in.low_space) {
+  // `full` is judged BEFORE `open`, so a card that is already full when
+  // the session starts reads FULL rather than sitting at ARMED forever
+  // waiting for a file that will never be written -- and before `broken`,
+  // because a full card is also why an open fails: the cause, not the
+  // symptom, is what the pilot needs to read.
+  if (in.full) {
+    out.kind = RecState::Kind::kFull;
+    return out;
+  }
+  if (in.broken) {
     out.kind = RecState::Kind::kFault;
     return out;
   }

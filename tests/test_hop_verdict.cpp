@@ -33,6 +33,68 @@ TEST(o4_raised_floor_is_interfered_even_with_rssi_up) {
   auto o = v.window(t, {card(-48, 30, 0, 744, 130), card(-50, 27, 0, 388, 130)}, {0.85, 5}, 0);
   CHECK(o.v == Verdict::Interfered); CHECK(o.evidence & kEvRaised); CHECK(!(o.evidence & kEvFading));
 }
+// GS session 0045, 191.4 s: card 1 alone counted 17-19 false detections per
+// window (113-127/s), card 0 1-2, no foreign traffic, impaired by repairs --
+// and the 2-of-3 trigger hopped the link onto a channel 6-8 dB weaker. One
+// card's own count is that card, not the air both cards share.
+// Revert (any card, all_cards ignored): the default reads Interfered.
+TEST(one_cards_false_detections_alone_are_not_raised) {
+  // The references sit where the drone was (-70s): this is not a fade.
+  auto warm_mid = [](HopVerdict& v) {
+    double t = 0;
+    VerdictLinkIn clean; clean.recovered = 20; clean.post_valid = true;
+    for (int i = 0; i < 40; ++i, t += 150) v.window(t, {card(-74, 20, 0, 7), card(-70, 21, 0, 40)}, clean, 4);
+    return t;
+  };
+  HopVerdict v(cfg(), BusyCfg{}, 2); double t = warm_mid(v);
+  auto o = v.window(t, {card(-75, 19, 0, 13), card(-71, 20, 0, 127)}, {0.04, 20}, 4);
+  CHECK(!(o.evidence & kEvRaised)); CHECK(!(o.evidence & kEvFading)); CHECK(o.v == Verdict::Unknown);
+  HopCfg any = cfg(); any.verdict.all_cards = false;
+  HopVerdict w(any, BusyCfg{}, 2); t = warm_mid(w);
+  auto p = w.window(t, {card(-75, 19, 0, 13), card(-71, 20, 0, 127)}, {0.04, 20}, 4);
+  CHECK(p.evidence & kEvRaised); CHECK(p.v == Verdict::Interfered);
+}
+// Same rule for foreign frames: session 0045 at close range had card 0
+// decoding 6-19 foreign frames per window while card 1 decoded none.
+TEST(one_cards_foreign_frames_alone_are_not_contended) {
+  HopVerdict v(cfg(), BusyCfg{}, 2); double t = warm(v);
+  auto o = v.window(t, {card(-55, 33, 237, 2), card(-55, 33, 0, 2)}, {0.06, 80}, 5);
+  CHECK(!(o.evidence & kEvContended)); CHECK(o.v == Verdict::Unknown);
+}
+// A card mid-dwell (invalid) does not veto: the cards that have a reading
+// decide.
+TEST(all_cards_ignores_a_card_without_a_reading) {
+  HopVerdict v(cfg(), BusyCfg{}, 2); double t = warm(v);
+  VerdictCardIn dead; dead.valid = false;
+  auto o = v.window(t, {card(-55, 33, 237, 2), dead}, {0.06, 80}, 5);
+  CHECK(o.evidence & kEvContended); CHECK(o.v == Verdict::Interfered);
+}
+// GS session 0046, 402-413 s: a range fade took ~10 s to reach -77 dBm and
+// then sat there; at MCS0 the link lost 8-13 % with false detections on the
+// cards and read `interfered` for 7 windows, because the 5 s reference had
+// sunk with the fade. Here: 10 s at -47, a 5 s slide to -76 and 5 s parked
+// there, all healthy (so all unfrozen, all in the history), then loss at
+// -78 with both cards raised. The 20 s median still holds the near-field
+// level; a 5 s one is the parked -76.
+// Revert (RSSI history back to 5 s): the default reads Interfered.
+TEST(slow_range_fade_stays_fading_on_the_long_reference) {
+  for (int ref_ms : {20000, 5000}) {
+    HopCfg c = cfg(); c.verdict.fading_ref_ms = ref_ms;
+    HopVerdict v(c, BusyCfg{}, 2);
+    double t = 0;
+    VerdictLinkIn clean; clean.recovered = 20; clean.post_valid = true;
+    for (int i = 0; i < 67; ++i, t += 150) v.window(t, {card(-47, 35, 0, 4), card(-52, 33, 0, 4)}, clean, 8);
+    for (int i = 0; i < 33; ++i, t += 150) {
+      const double r = -47.0 - 29.0 * (i + 1) / 33.0;
+      v.window(t, {card(r, 20, 0, 4), card(r - 5, 15, 0, 4)}, clean, 3);
+    }
+    for (int i = 0; i < 33; ++i, t += 150) v.window(t, {card(-76, 19, 0, 4), card(-81, 12, 0, 4)}, clean, 0);
+    auto o = v.window(t, {card(-78, 18, 0, 130), card(-82, 11, 0, 200)}, {0.10, 0}, 0);
+    CHECK(o.evidence & kEvRaised);
+    if (ref_ms == 20000) { CHECK(o.evidence & kEvFading); CHECK(o.v == Verdict::Unknown); }
+    else { CHECK(!(o.evidence & kEvFading)); CHECK(o.v == Verdict::Interfered); }
+  }
+}
 TEST(fade_is_fade_not_interfered) {
   HopVerdict v(cfg(), BusyCfg{}, 2); double t = warm(v);
   auto o = v.window(t, {card(-90, 8, 0, 0, 30), card(-86, 10, 0, 10, 5)}, {0.05, 90}, 1);

@@ -12,7 +12,9 @@ screen_mode = "1920x1080@60"        # display resolution and refresh rate
 [dvr]
 autostart   = false        # true = record from the start; false = wait for the record button ([input.rec])
 dir         = "/media/dvr"   # where recordings are saved
-fragment_ms = 1000         # recording is saved in pieces this long, so a power cut loses at most this much
+reserve_mb  = 512          # recording stops (OSD "REC FULL") when the card has less than this free, so the
+                           # flight logs on the same card keep room; the OSD shows the free space next to REC
+fragment_ms = 1000        # recording is saved in pieces this long, so a power cut loses at most this much
 mode        = "raw"        # "raw" = video exactly as received; "burned" = re-encoded with the OSD drawn in (costs latency spikes)
 osd_file    = true         # raw: also save the OSD (.osd, for walksnail-osd-tool) and link summaries (.srt for walksnail-osd-tool, .ass with our detail for VLC/mpv/ffmpeg; .link.srt before gs17) next to the video
 osd_fc      = "BTFL"       # flight controller firmware for the .osd file: "BTFL", "INAV" or "ARDU"

@@ -3,7 +3,16 @@
 What the operator has agreed goes into the next GS (and drone) build, in
 order. Each item names its evidence. Remove an item when it ships.
 
-**gs25 + d22 (agreed 2026-12-04).** No wire change: gs25 pairs with d20-d22, d22 with gs19 and gs21-gs25. The three player/link items are on in code and bundle (operator's choice); each has its own key to turn it off.
+**gs26 (agreed 2026-12-06).** GS only, no wire change: pairs with whatever gs25 pairs with (d20-d22). Both items are on in code and bundle, each with its own key. Evidence: `docs/findings/2026-12-06-sessions-0045-0047-fades-hops-sd.md`.
+
+| Change | Why | Counterpart |
+|---|---|---|
+| GS: the channel-health verdict's `contended`/`raised` need every valid card (`hop.verdict.all_cards`, as `blocked` already did), and `fading` compares against a 20 s RSSI median (`hop.verdict.fading_ref_ms`, was a fixed 5 s) | session 0045 hopped 132 -> 36 in a fade on card 1's false detections alone (17-19/window vs card 0's 1-2): ~1 s of video lost, 36 was 6-8 dB weaker, 19 s on MCS0. Session 0046 read a ~12 s range fade as `interfered` for 7 windows once the 5 s reference sank with it. Replay over the logged windows: 0046 8 -> 0 `interfered`, 0045's fade hop gone | the close-in hops under the gazebo's metal roof (0045 205.5/209.0 s) remain: both cards agree there, as in the DJI O4 bench case. Interference that starts while the signal is falling reads `unknown` for up to ~10 s; a source only one card hears no longer counts. Replay over logged windows only. Unflown |
+| GS player: the REC field shows the GS card's free space (`● REC 12:47 3.2G`, also after FAULT); under `dvr.reserve_mb` (512) the recorder stops and the field reads `REC FULL` until the button is pressed again | session 0047's card filled 50 s after arming: the OSD said REC FAULT, and every log over a few KB stopped with the recording | the REC box is five glyphs wider for `dvr.target` gs and both (`999G`), and takes that strip from the FC OSD; a recording ends up to 1 s after the card crosses the reserve; host tests only |
+
+**Not taken (2026-12-06):** hysteresis on the `edge_per` fade rule (SNR leg 2 dB, card-loss leg held 400 ms). Replayed on 0045/0046/0047/0035: 5 of 30 loss-driven step-downs warned against 3, for 7 needless steps against 4 (0.53 vs 0.31/min); the replay places only 3 of 6 logged fade fires within 0.2 s.
+
+**gs25 + d22 (agreed 2026-12-04, shipped).** No wire change: gs25 pairs with d20-d22, d22 with gs19 and gs21-gs25. The three player/link items are on in code and bundle (operator's choice); each has its own key to turn it off.
 
 | Change | Why | Counterpart |
 |---|---|---|

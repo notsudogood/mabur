@@ -120,8 +120,8 @@ Config load_config(const std::string& path, std::vector<std::string>* defaulted)
 
   if (j.contains("dvr")) {
     const Value& r = j["dvr"];
-    check_keys(r, "dvr", {"autostart", "dir", "fragment_ms", "mode", "target", "burned",
-                          "osd_file", "osd_fc", "split_at_arm", "folders"});
+    check_keys(r, "dvr", {"autostart", "dir", "reserve_mb", "fragment_ms", "mode", "target",
+                          "burned", "osd_file", "osd_fc", "split_at_arm", "folders"});
     c.dvr.osd_file = get_bool(r, "osd_file", c.dvr.osd_file, "dvr");
     c.dvr.folders = get_bool(r, "folders", c.dvr.folders, "dvr");
     c.dvr.split_at_arm = get_bool(r, "split_at_arm", c.dvr.split_at_arm, "dvr");
@@ -130,6 +130,7 @@ Config load_config(const std::string& path, std::vector<std::string>* defaulted)
       fail("dvr.osd_fc", "must be \"BTFL\", \"INAV\" or \"ARDU\"");
     c.dvr.autostart = get_bool(r, "autostart", c.dvr.autostart, "dvr");
     c.dvr.dir = get_str(r, "dir", "/media/dvr", "dvr");
+    c.dvr.reserve_mb = static_cast<int>(get_int(r, "reserve_mb", 512, 64, 65536, "dvr"));
     c.dvr.fragment_ms = static_cast<int>(get_int(r, "fragment_ms", 1000, 100, 10000, "dvr"));
     c.dvr.mode = get_str(r, "mode", "raw", "dvr");
     if (c.dvr.mode != "raw" && c.dvr.mode != "burned")

@@ -55,7 +55,7 @@ class RecTracker {
   struct Inputs {
     bool broken = false;     // the recorder could not be brought up at all
     bool open = false;       // a file exists / the recorder thread is running
-    bool low_space = false;  // free space below the floor. NOT "statvfs failed":
+    bool full = false;       // free space under dvr.reserve_mb. NOT "statvfs failed":
                              // a failed syscall is not evidence of a full disk.
     uint64_t samples = 0;    // muxed samples (raw) or encoded frames (burned)
     // What would make `samples` advance if the recorder were healthy.

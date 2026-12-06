@@ -1,5 +1,6 @@
 #include "gs_layer.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 
@@ -45,9 +46,19 @@ std::string fmt_clock(int seconds) {
   return b;
 }
 
+std::string fmt_free_gib(double gib) {
+  if (!(gib >= 0.0)) return "";
+  char b[16];
+  // Truncated, not rounded: 0.96 GiB must not read "1.0G" while the
+  // recorder is about to stop at a 0.5 GiB reserve.
+  if (gib < 10.0) std::snprintf(b, sizeof(b), "%.1fG", std::floor(gib * 10.0) / 10.0);
+  else std::snprintf(b, sizeof(b), "%dG", static_cast<int>(std::min(gib, 999.0)));
+  return b;
+}
+
 // --- REC field text -------------------------------------------------------
 
-const char* const kRecWorst = "\xE2\x97\x8F REC GS FAULT VTX NO CARD";
+const char* const kRecWorst = "\xE2\x97\x8F REC GS FAULT 999G VTX NO CARD";
 
 bool parse_rec_target(const std::string& s, RecTarget* out) {
   RecTarget t;
@@ -61,10 +72,9 @@ bool parse_rec_target(const std::string& s, RecTarget* out) {
 
 const char* rec_worst(RecTarget t) {
   switch (t) {
-    // gs_target, VTX leg always kNone: "REC mm:ss" or "REC FAULT", both
-    // eleven glyphs -- exactly the box the field had before the VTX
-    // recorder existed.
-    case RecTarget::kGs:   return "\xE2\x97\x8F REC FAULT";
+    // gs_target, VTX leg always kNone: "REC mm:ss <free>" or "REC FAULT
+    // <free>", both sixteen glyphs ("REC FULL" is shorter).
+    case RecTarget::kGs:   return "\xE2\x97\x8F REC FAULT 999G";
     // GS leg ignored: "REC VTX mm:ss" (15) or "REC VTX <problem>", widest
     // "VTX NO CARD" (17). A recording VTX carries no problem text.
     case RecTarget::kVtx:  return "\xE2\x97\x8F REC VTX NO CARD";
@@ -77,6 +87,11 @@ RecText rec_text(const RecState& r) {
   RecText out;
   const bool gs_rec = r.gs_target && r.kind == RecState::Kind::kRecording;
   const bool gs_bad = r.gs_target && r.kind == RecState::Kind::kFault;
+  const bool gs_full = r.gs_target && r.kind == RecState::Kind::kFull;
+  // The GS card's free space rides the GS clock or FAULT: it is what tells
+  // a full card from a broken recorder at a glance.
+  const std::string free_txt = r.gs_target ? fmt_free_gib(r.free_gib) : "";
+  const std::string free_sfx = free_txt.empty() ? "" : " " + free_txt;
   const bool vtx_rec = r.vtx == RecState::Vtx::kRecording;
   const bool vtx_shown = r.vtx != RecState::Vtx::kNone;
   const char* vtx_bad = nullptr;
@@ -97,13 +112,14 @@ RecText rec_text(const RecState& r) {
   else if (vtx_rec) who = "VTX";
   // What is wrong, GS first.
   std::string bad;
-  if (gs_bad) bad = vtx_shown ? "GS FAULT" : "FAULT";
+  if (gs_bad) bad = (vtx_shown ? "GS FAULT" : "FAULT") + free_sfx;
+  if (gs_full) bad = vtx_shown ? "GS FULL" : "FULL";
   if (vtx_bad) bad += (bad.empty() ? "" : " ") + std::string(vtx_bad);
 
   if (gs_rec || vtx_rec) {
     out.text = std::string(kDotFilled) + " REC " + (who.empty() ? "" : who + " ") +
                fmt_clock(gs_rec ? r.elapsed_s : r.vtx_elapsed_s) +
-               (bad.empty() ? "" : " " + bad);
+               (gs_rec ? free_sfx : "") + (bad.empty() ? "" : " " + bad);
     out.rgb = bad.empty() ? tok::kTextPrimary : tok::kStatusCaution;
     out.aux = 1;
   } else if (!bad.empty()) {

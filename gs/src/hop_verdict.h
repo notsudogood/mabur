@@ -131,7 +131,8 @@ class HopVerdict {
   HopCfg cfg_;
   BusyCfg busy_;
   int n_cards_;
-  // trailing references (5 s = 5000 / window_ms samples), per card RSSI median, link recovered mean
+  // trailing references: per card RSSI median over verdict.fading_ref_ms, link
+  // recovered and AU means over 5 s (5000 / window_ms samples)
   std::vector<std::deque<double>> rssi_hist_;
   std::deque<double> rec_hist_;
   std::deque<double> au_hist_;     // per-window AU count, same trailing rule as rec_hist_

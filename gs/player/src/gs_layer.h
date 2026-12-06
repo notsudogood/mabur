@@ -42,10 +42,14 @@ struct RecState {
   enum class Kind {
     kArmed,      // nothing written yet
     kRecording,  // file open and samples advancing
-    kFault,      // open failed / samples stalled / disk nearly full
+    kFault,      // open failed / samples stalled
+    kFull,       // card free space under dvr.reserve_mb: the recorder stopped itself
   };
   Kind kind = Kind::kArmed;
   int elapsed_s = 0;
+  // Free space on the GS card (dvr.dir) in GiB, < 0 = unknown (no statvfs
+  // yet, or it failed). Drawn after the GS clock or FAULT, never on FULL.
+  double free_gib = -1.0;
   // VTX onboard recorder leg. kNone = the VTX is not a
   // target or the button is off; with kNone and gs_target the field renders
   // exactly as it did before the VTX recorder existed.
@@ -129,6 +133,9 @@ constexpr int kMaxCards = 4;
 std::string fmt_int(double v);         // nearest integer, never negative-zero
 std::string fmt_one_dp(double v);      // always one decimal place
 std::string fmt_clock(int seconds);    // mm:ss, saturating at 99:59
+// Card free space: "0.4G".."9.9G" under 10 GiB, "10G".."999G" above,
+// saturating at 999G -- never wider than four glyphs. Empty when < 0.
+std::string fmt_free_gib(double gib);
 
 // The REC field's text (gs_compact kRec): where recording happens (GS, VTX, GS+VTX) and why a selected
 // target is not recording. aux = 1 paints the leading dot in kStatusRec.

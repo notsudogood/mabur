@@ -354,8 +354,8 @@ Config load_config(const std::string& path, std::vector<std::string>* defaulted,
     if (h.contains("verdict")) {
       const Value& v = h["verdict"];
       check_keys(v, "hop.verdict", {"loss_pct", "recovered_x", "weak_rssi_dbm", "weak_snr_db",
-                                    "fading_drop_db", "foreign_pps", "fa_pps",
-                                    "recovered_min", "starved_frac", "sustained_ms",
+                                    "fading_drop_db", "fading_ref_ms", "foreign_pps", "fa_pps",
+                                    "all_cards", "recovered_min", "starved_frac", "sustained_ms",
                                     "sustained_loss_pct", "sustained_min_snr_db",
                                     "sustained_post_fec"});
       HopVerdictCfg& vc = hc.verdict;
@@ -365,8 +365,10 @@ Config load_config(const std::string& path, std::vector<std::string>* defaulted,
       vc.weak_rssi_dbm = (int)get_int(v, "weak_rssi_dbm", -78, -110, -20, "hop.verdict");
       vc.weak_snr_db = (int)get_int(v, "weak_snr_db", 12, 0, 40, "hop.verdict");
       vc.fading_drop_db = (int)get_int(v, "fading_drop_db", 6, 1, 40, "hop.verdict");
+      vc.fading_ref_ms = (int)get_int(v, "fading_ref_ms", 20000, 1000, 120000, "hop.verdict");
       vc.foreign_pps = (int)get_int(v, "foreign_pps", 50, 1, 100000, "hop.verdict");
       vc.fa_pps = (int)get_int(v, "fa_pps", 100, 1, 100000, "hop.verdict");
+      vc.all_cards = get_bool(v, "all_cards", vc.all_cards, "hop.verdict");
       vc.starved_frac = get_num(v, "starved_frac", 0.25, 0.0, 1.0, "hop.verdict");
       vc.sustained_ms = (int)get_int(v, "sustained_ms", 10000, 1000, 120000, "hop.verdict");
       vc.sustained_loss_pct = get_num(v, "sustained_loss_pct", 0.5, 0.0, 100.0, "hop.verdict");

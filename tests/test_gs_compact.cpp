@@ -488,7 +488,8 @@ TEST(short_rec_text_ends_flush_with_the_box_right_edge_like_the_widest_state) {
 
   rects.clear();
   ps.rec.kind = RecState::Kind::kFault;
-  ps.rec.vtx = RecState::Vtx::kNoCard;  // "● REC GS FAULT VTX NO CARD" == kRecWorst
+  ps.rec.free_gib = 999.0;
+  ps.rec.vtx = RecState::Vtx::kNoCard;  // "● REC GS FAULT 999G VTX NO CARD" == kRecWorst
   bar.update(s, false, ps, c.s, &rects);
   const int widest_x1 = rightmost_ink();
   REQUIRE(widest_x1 >= 0);
@@ -503,7 +504,8 @@ TEST(short_rec_text_ends_flush_with_the_box_right_edge_like_the_widest_state) {
 std::vector<RecState> rec_states_for(RecTarget t) {
   std::vector<RecState> out;
   const RecState::Kind kinds[] = {RecState::Kind::kArmed, RecState::Kind::kRecording,
-                                  RecState::Kind::kFault};
+                                  RecState::Kind::kFault, RecState::Kind::kFull};
+  const double frees[] = {-1.0, 0.4, 9.9, 999.0, 5000.0};
   const RecState::Vtx vtxs[] = {RecState::Vtx::kNone,   RecState::Vtx::kWait,
                                 RecState::Vtx::kRecording, RecState::Vtx::kNoCard,
                                 RecState::Vtx::kFull,   RecState::Vtx::kFault,
@@ -512,20 +514,24 @@ std::vector<RecState> rec_states_for(RecTarget t) {
   for (RecState::Kind k : kinds)
     for (RecState::Vtx v : vtxs) {
       if (t == RecTarget::kGs && v != RecState::Vtx::kNone) continue;
-      for (int sec : secs) {
-        RecState r;
-        r.kind = k;
-        r.elapsed_s = sec;
-        r.vtx = v;
-        r.vtx_elapsed_s = sec;
-        r.gs_target = t != RecTarget::kVtx;
-        out.push_back(r);
-      }
+      for (int sec : secs)
+        for (double gib : frees) {
+          RecState r;
+          r.kind = k;
+          r.elapsed_s = sec;
+          r.vtx = v;
+          r.vtx_elapsed_s = sec;
+          r.gs_target = t != RecTarget::kVtx;
+          r.free_gib = gib;
+          out.push_back(r);
+        }
     }
   return out;
 }
 
-TEST(rec_box_for_the_gs_target_is_the_pre_vtx_recorder_box) {
+// GS-only: "REC FAULT <free>" -- the pre-VTX-recorder box plus the card's
+// free space (four glyphs at most).
+TEST(rec_box_for_the_gs_target_fits_fault_and_free_space) {
   GsFont f;
   std::string err;
   REQUIRE(f.load(GSFONT_SCALED, &err));
@@ -534,7 +540,7 @@ TEST(rec_box_for_the_gs_target_is_the_pre_vtx_recorder_box) {
     const MaskAtlas* a = f.atlas(bar->debug_rec_atlas_px());  // REC has its own half size
     REQUIRE(a != nullptr);
     const DirtyRect b = bar->debug_field_box(GsBarField::kRec);
-    CHECK(b.w == text_width(*a, "\xE2\x97\x8F REC FAULT") + 2 * ((a->glyph_w - a->advance_x) / 2));
+    CHECK(b.w == text_width(*a, "\xE2\x97\x8F REC FAULT 999G") + 2 * ((a->glyph_w - a->advance_x) / 2));
     delete bar;
   }
 }

@@ -57,6 +57,15 @@ TEST(values_and_strictness) {
   CHECK(threw);  // floor 100
 }
 
+TEST(dvr_reserve_defaults_parses_and_has_a_floor) {
+  CHECK(maburplay::load_config(write_tmp_play("backend = \"null\"\n")).dvr.reserve_mb == 512);
+  CHECK(maburplay::load_config(write_tmp_play("[dvr]\nreserve_mb = 2048\n")).dvr.reserve_mb == 2048);
+  bool threw = false;
+  try { maburplay::load_config(write_tmp_play("[dvr]\nreserve_mb = 10\n")); }
+  catch (const std::exception& e) { threw = std::string(e.what()).find("reserve_mb") != std::string::npos; }
+  CHECK(threw);  // floor 64: the logs need room, which is the point
+}
+
 TEST(the_old_dvr_enabled_key_is_rejected) {
   // The rename is breaking on purpose: an un-updated /etc/maburplay.toml
   // must fail boot loudly rather than silently reverting to the default.

@@ -956,8 +956,16 @@ panel's refresh are too far apart for the phase lock (`docs/phase-lock.md`,
 the sideport is stale; it is never raised while the drone reports
 low-power. The fps item is also tinted caution (text unchanged) while the
 phase lock is out of range on a pair that otherwise matches. An icon takes its item's colour. The REC indicator
-is a red dot, `REC` and an mm:ss clock (`REC FAULT` in amber), with a VTX
+is a red dot, `REC`, an mm:ss clock and the GS card's free space
+(`● REC 12:47 3.2G`; `REC FAULT 3.2G` and `REC FULL` in amber), with a VTX
 leg sized by `dvr.target` (`docs/vtx-recorder.md`); armed draws nothing.
+`FULL` is the card under `dvr.reserve_mb` (512): the recorder stopped
+itself there so the debug logs on the same card keep room, and stays
+stopped until the record button is pressed again — GS session 0047's
+card filled 50 s after arming, read `REC FAULT`, and every log bigger than
+a few KB stopped with it. The free space reads `0.0G`–`9.9G` (truncated,
+not rounded) and `10G`–`999G`, from the 1 Hz `statvfs` of `dvr.dir`; a
+failed `statvfs` draws none and is never read as a full card.
 It sits in the corner because in a row it would eat into the bar's width
 and shift that row whenever the recorder was merely armed.
 

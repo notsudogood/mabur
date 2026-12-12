@@ -70,3 +70,36 @@ Costs, known up front: an RCF waits up to one period (~50 ms) for its
 window (feedback latency); the hold takes ~5 % of the air at the 2.5 ms
 floor and much more at low rungs that aggregate; the drone with carrier
 sense off talks over anyone else on the channel.
+
+## Planned after the first bench (not built)
+
+**One slot per video frame, so NACK can use it.** A NACK only helps
+inside the frame's 50-100 ms deadline (`docs/fec-nack.md`), and with one
+slot per ~50 ms most answers would land late; that is why NACK skips the
+slot today. Plan: shorten `interval_tu` to about one frame period (~16 TU
+at 60 fps), so a NACK waits ~8 ms on average and at most ~16 ms, then
+route NACKs into the slot. Fallbacks if the hold costs too much: keep
+NACK outside the slot as now, or run the fast grid only while there is
+loss. Estimate, unmeasured: on the high rungs the video airtime budget
+can rise from 0.6 to ~0.8 for a hold of a few %; on the low rungs the
+hold costs more (below).
+
+**Keeping the hold short on the low rungs.** The hold is the longest PPDU
+the drone can start just before the tick, plus margin, so at one slot per
+frame it is what limits the low rungs: ~13 % of the air at MCS0/20 with
+single 1405 B bodies (~1.7 ms each), far more with 6-body aggregates.
+Those rungs use ~13-18 % of the air today, so the cost lands where air is
+spare. Padding with dummy frames does not help: it adds air and shortens
+nothing. In order of effort:
+1. No aggregation on the low rungs (the existing per-rung `no_agg`):
+   config only, costs per-PPDU overhead on rungs that have air to spare.
+   Measure it in the same bench.
+2. Smaller bodies on the low rungs (~700 B, half the blocks per body):
+   the hold at MCS0/20 drops from ~13 % to ~8 % (estimate). Changes the
+   FEC packing and adds preamble overhead and packets to track.
+3. The drone does not start a long PPDU just before the tick: it knows
+   the grid (TSF/TBTT), so it sends a large aggregate after the slot and
+   only short ones before it. The hardware hold then only covers a short
+   packet on every rung, aggregation stays on. Most work: the USB
+   submit-to-air time varies, so it needs a guard that eats part of the
+   gain.

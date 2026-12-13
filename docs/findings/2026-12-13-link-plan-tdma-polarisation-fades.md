@@ -1,0 +1,157 @@
+# Link plan: TDMA uplink slot, cross-polarisation, and fast fades
+
+**Status:** plan and research, nothing built or measured. Ladder behaviour at
+HEAD: `docs/link-adaptation.md`. The TDMA uplink slot's design and bench
+steps: `docs/uplink-slot-experiment.md` on branch
+`claude/uplink-slot-experiment`. fpvOS evidence:
+`docs/findings/2026-12-13-fpvos-link-adaptation.md`.
+
+## Goal
+
+High bitrate per rung, glitch-free video, and latency spikes only at the
+absolute limit (MCS0 at 10 MHz). It has to work on the first flight through
+a new place: no learned map and no per-place presets for the pilot to
+switch. Bitrate may fall with range; about 4 Mb/s at 30 km is acceptable.
+
+## 1. Fades come in two kinds
+
+- **Range fades are slow.** Session 0046 went from -47 to about -80 dBm in
+  ~12 s, about 3 dB/s. The current `edge_per` predictor reads the SNR
+  *delta*, so on a slow slide its baseline follows the signal down and it
+  can stay quiet. A rule on the SNR *level* against where each rung really
+  starts losing fits better (flight 0035: loss onset at 20.3 dB on a 40 MHz
+  rung, 22.2 dB on a 20 MHz one, against the 24 dB edge).
+- **Environment fades are fast** (freestyle, bando, flying behind
+  concrete). A wall corner gives 20-100 ms of radio warning at 5.8 GHz
+  (first Fresnel zone 0.5-1.6 m crossed at 15-30 m/s, our arithmetic). The
+  predictor needs ~0.5 s (300 ms smoothing + `trigger_ms` 300), and
+  shortening `trigger_ms` alone helps little: the post-FEC loss rule
+  already fires at ~130 ms, and the 300 ms hold is what rejects SNR jumps
+  when the label card changes.
+
+Ruled out for "first time, every time": a learned map of bad spots
+(needs repeat flights and GPS; GPS error is larger than the edge), 3D
+building maps, and vision on the drone camera (it cannot see where the GS
+is; no spare compute).
+
+## 2. Handling fast fades: react within a frame or two
+
+fpvOS / Open8030 does not predict either. It steps down after 2 errored
+frames in a row or 4 in 8 (~15-30 ms), climbs after 300 ms clean, and lets
+radio resends repair small loss. A ~1 % error rule pinned it at the lowest
+MCS indoors, so its default has none. mabur's fastest step-down is ~130 ms
+because it waits for FEC abandonment (~80 ms) and feedback every 50 ms.
+
+Planned, in this order:
+1. **Fast step-down on per-frame verdicts:** one rung after 2 feedback ticks
+   in a row with bad-FCS (`crc_fail`) or missing frames on the best card;
+   the climb back stays slow (clean window + probe gate).
+2. **Faster feedback:** an RCF per uplink slot (section 3).
+3. **Lean on FEC + NACK for short, small loss** rather than stepping on it.
+4. **10 MHz as the row below MCS0**, entered sooner than today's video-stop
+   rule (+3 dB; 5 MHz +6 dB).
+5. **Drone attitude as an instant drone-side "brace".** The drone already
+   reads `MSP_STATUS`; add `MSP_ATTITUDE` (~50 Hz). On a hard bank, flip
+   or dive: drop the ENH layer (the existing congestion shed), spend the
+   freed air on base FEC, and step one MCS down locally; release when
+   level. No GS round trip, no encoder change, no IDR. It covers
+   antenna-pattern fades only, not walls. First build: log attitude only,
+   then set thresholds from a bando and a range flight.
+6. **GS works out the fade type itself:** many short deep dips mean bando
+   behaviour (a margin rung, heavier base FEC, ignore short dips, fast
+   climb, shorter TX-card hold); slow slides mean range behaviour (the SNR
+   level rule). Automatic, with hysteresis; no preset for the pilot.
+
+Counterparts: a 2-tick trigger steps down on a single burst, and every
+mabur rung change is a visible bitrate change (fpvOS's MCS change is
+cheap hardware); an ENH drop halves the frame rate for the moment; the
+bando boundary and attitude thresholds are guesses until there are logs.
+
+## 3. TDMA uplink slot
+
+The drone's chip holds its own TX on a fixed beacon grid (TBTT hold) and
+the GS aims its reports into the quiet window. AR8030 links do the same in
+hardware, with a ground slot in every ~4.7 ms frame. Built on its own
+branch, not yet benched.
+
+- **What it buys:** the video airtime budget can rise from 0.6 to ~0.8
+  (roughly 25-30 % more video per rung on the high rungs), and the GS
+  stops transmitting over its own video.
+- **One slot per video frame (~16 TU at 60 fps), not per ~50 ms**, so NACK
+  can use it: a NACK must land inside the frame's 50-100 ms deadline;
+  through the old slotter it waited 44 ms p50 and usually missed. Per
+  frame, it waits ~8 ms on average, at most ~16 ms. Fallbacks: NACK
+  outside the slot as today, or fast slots only during loss.
+- **Not 5 ms.** Our hold per slot is the longest PPDU the drone may start
+  before the tick + 400 µs + its beacon. Estimated cost per rung:
+
+  | rung | per frame (16.7 ms) | 8 ms | 5 ms |
+  |---|---|---|---|
+  | MCS0/20 | 14 % | 28 % | 45 % |
+  | MCS3/20, aggregates | 19 % | 40 % | 64 % |
+  | MCS3/20, single bodies | 6 % | 13 % | 21 % |
+  | MCS4/40 | 8 % | 17 % | 28 % |
+  | MCS4/80 | 6 % | 12 % | 19 % |
+
+  At 5 ms the hold costs more than the ~0.2 of airtime the slot frees.
+- **Keeping the hold short on the low rungs** (dummy frames do not help:
+  they add air and shorten nothing): no aggregation there (`no_agg`,
+  config), then half-size bodies (~700 B, hold at MCS0/20 ~13 % -> ~8 %),
+  then a drone that does not start a long PPDU just before the tick (hold
+  ~0.5-0.6 ms on every rung; only then is a 5 ms grid affordable, ~10-12 %).
+
+Counterparts: the drone runs carrier sense off and talks over anyone else
+on the channel; open on the bench: whether the 8812EU's TBTT hold stops the
+data queues, whether the 1 ms FIFO lifetime applies to injected frames,
+and the GS's USB submit-to-air spread.
+
+## 4. Polarisation
+
+All antennas are RHCP today.
+
+- **GS mixed polarisation for bando (keep):** one GS card on an LHCP or
+  linear antenna. A reflection flips circular hand, so an RHCP receiver
+  rejects single-bounce paths that are often the only path behind a wall;
+  the odd card catches them. mabur already merges both cards' packets, and
+  `TxSelector` sends the uplink from the card that hears the drone best,
+  so it needs no code. Cost: in open sky the odd card hears the RHCP drone
+  ~15-20 dB weaker (estimate), so near the edge of range one card's
+  diversity is lost. A per-flight antenna swap, or measure whether the loss
+  is small enough to leave it fitted.
+- **Two spatial streams with RHCP + LHCP on each radio (drop for this
+  goal):** doubles the PHY rate at the same width at short range
+  (`docs/two-streams.md`), but replaces STBC, loses the GS card's array
+  gain, rides the 8812EU's weaker TX chain, and costs ~3 dB on every rung,
+  the bottom ones included: about 30 % less range.
+
+## 5. Range: 4 Mb/s at 30 km
+
+Estimate, not measured: free-space loss at 30 km on 5.8 GHz is ~137 dB; a
+stock module at ~25 dBm, a 2 dBi drone antenna and a ~13 dBi ground patch
+give ~-97 dBm, against ~-88 to -91 dBm for MCS1-2/20. Short by ~6-9 dB
+before any fade margin. Closing it:
+- a high-power PA module on the **drone** (the 5 W BL-M8812EU2-5W claims
+  37 dBm; check the board's 5 V supply, heat, and ground-side overload at
+  takeoff);
+- more ground antenna gain (patch or helical, both directions);
+- height, for Fresnel clearance and the earth's curve.
+
+A high-power module on the **ground** only strengthens the uplink. Worth it
+if logs show the uplink failing before the video; the uplink already runs
+MCS0/20 LDPC+STBC, and a single-radio drone cannot receive a narrower
+uplink than its own video width.
+
+## 6. Order of work
+
+1. Bench the TDMA slot pair as built (does the hold work, do reports land
+   in it).
+2. Bench per-frame slots with `no_agg` on the low rungs: real hold cost and
+   NACK timing.
+3. Replay the fast step-down rule and the SNR-level range rule on recorded
+   flights (0035, 0045-0047, 0007/0008), scored as the predictor was:
+   freezes warned, lead time, needless steps per minute.
+4. Drone: log `MSP_ATTITUDE` beside the link logs, behind a switch.
+5. Fly one bando and one range session with logging; one bando session
+   with a GS card on LHCP or linear.
+6. Build the winners behind switches: fast step-down, faster feedback,
+   attitude brace, automatic fade type.

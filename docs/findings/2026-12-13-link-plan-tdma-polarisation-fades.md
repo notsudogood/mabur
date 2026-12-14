@@ -155,3 +155,67 @@ uplink than its own video width.
    with a GS card on LHCP or linear.
 6. Build the winners behind switches: fast step-down, faster feedback,
    attitude brace, automatic fade type.
+
+## Addendum 2026-12-14: 2SS on 40 MHz instead of 80 MHz, and the antenna setup
+
+**Decision (operator):** give up the 80 MHz rungs; the top of the ladder
+becomes two spatial streams at 40 MHz (HT MCS11/12, 108/162 Mb/s PHY, about
+MCS3/MCS4 at 80 MHz). This replaces section 4's "drop" for two streams and
+its GS mixed-polarisation idea. Background and bench plan:
+`docs/two-streams.md`.
+
+**Antenna setup:**
+
+| where | antenna 1 | antenna 2 |
+|---|---|---|
+| drone (8812EU) | RHCP on path B (the stronger TX chain) | LHCP on path A |
+| GS card A (range) | RHCP patch | LHCP patch, same model, aimed the same way |
+| GS card B (close in, overhead, bando) | RHCP omni | LHCP omni, same model |
+
+Rules behind it:
+- **Each GS card holds both hands.** A card separates the two streams on
+  its own; the cards only merge finished packets. A card with one hand
+  only (all RHCP, or all LHCP) hears one drone antenna 15-20 dB above the
+  other and cannot decode 2SS in open sky.
+- **Same antenna type on a card.** Both streams use one MCS, so the weaker
+  one sets the limit; a patch beside an omni leaves one stream ~6-10 dB
+  down where the patch points (estimate).
+- **No linear antennas in this set.** A linear antenna hears RHCP and LHCP
+  equally, so it does not help separate them (the APA-M25 idea is out).
+- **RHCP on path B:** path A delivered ~2.5x fewer MCS7 frames on the
+  bench; a frame sent from one chain goes out on path B and reaches the
+  RHCP ground antennas and other RHCP gear.
+- Reflections flip the hand, so in a bando the streams swap antennas; the
+  receiver re-estimates the mix on every packet.
+
+**Frequency coverage:** the antennas must cover 5.15-5.7 GHz (channels
+36-132); most FPV circular antennas are tuned to ~5.65-5.95 GHz.
+Candidates (vendor specs, unverified): TrueRC X²-AIR MK II patch (~13
+dBic, 5.1-7.0 GHz, RHCP and LHCP, SMA male), TrueRC X-Air MK II patch
+(9.5-10.5 dBic, 5.1-6.7 GHz, RP-SMA), TrueRC CP5 omni (5.1-5.9 GHz); an
+AliExpress "triple feed patch 4.9-6.2 GHz LHCP & RHCP" listing (not read).
+Check a patch's hand on arrival: with the RHCP drone close by, the RHCP
+patch should read ~15-20 dB above the LHCP one on the same port.
+
+**In the ladder:** 2SS rungs sit at the top, reached only through the probe
+gate (a 2SS rung is promoted to only after its probe passes) and left by
+the fast step-down (section 2), which matters more here because 2SS gives
+up STBC's fade protection. Behind a switch, and only on drones fitted with
+cross-polarised antennas.
+
+**Costs:**
+- The one-stream rungs lose ~3 dB in open sky against all-RHCP (each GS
+  antenna now mostly hears one drone antenna instead of both), about 30 %
+  less range at the bottom of the ladder. This works against section 5's
+  30 km goal; a range quad can stay single-hand.
+- 2SS at 40 MHz at best matches 80 MHz's rate; it does not beat it. The
+  SSC338Q's CPU caps video at ~45 Mb/s either way; the extra rate pays off
+  only on a faster air unit.
+- One stream rides the 8812EU's weaker path A; the 2SS power table is
+  uncalibrated; never benched.
+
+**Added to the order of work, before any ladder change:** bench
+`linkbench-tx --nss 2 --bw 40 --mcs 3` and `--mcs 4` (`--ldpc`, no
+`--stbc`) with exactly this antenna set, and the one-stream STBC rungs on
+the same antennas, to measure how far 2SS holds and what the bottom rungs
+lose.

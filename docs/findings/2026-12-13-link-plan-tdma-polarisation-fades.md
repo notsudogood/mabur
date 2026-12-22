@@ -219,3 +219,56 @@ cross-polarised antennas.
 `--stbc`) with exactly this antenna set, and the one-stream STBC rungs on
 the same antennas, to measure how far 2SS holds and what the bottom rungs
 lose.
+
+## Addendum 2026-12-22: the drone senses the fade from the uplink
+
+**Idea.** On one channel the path is roughly the same both ways, so a fade
+that hits the video also hits the GS's uplink frames. The drone hears every
+uplink frame and gets its per-chain RSSI/SNR from the PHY. It can see a fade
+start, or uplink frames stop arriving, and brace on its own instead of
+waiting for the GS to measure, decide and send a verdict. No firmware change.
+
+**What maburd does today** (checked 2026-12-22): it records uplink RSSI/SNR
+from every CRC-clean RC frame (`drone/src/main.cpp`, `uplink_track`), but
+only as a slow EMA (`UplinkTrack`, alpha 0.1, `drone/src/telemetry.cpp`)
+that it sends back to the GS as telemetry (`up_rssi`/`up_snr`). Nothing on
+the drone acts on it. The drone's only local reaction to the uplink is the
+failsafe after 1000 ms without the GS (`link.failsafe_ms`).
+
+**Proposal**, the same local action as the attitude brace (section 2,
+item 5): drop ENH, spend the freed air on base FEC, step one MCS down; the GS
+ladder stays the owner and the brace releases on recovery or the GS's next
+verdict.
+
+Triggers, from raw per-frame samples (not the telemetry EMA):
+1. **Fast drop:** best-chain uplink RSSI falls N dB below its own short
+   median within a few frames.
+2. **Missing uplink:** with the TDMA slot, the drone knows when an uplink
+   frame is due; one or two missed slots in a row is a fade signal. The
+   uplink flies MCS0/20 LDPC+STBC, so it dies later than the video.
+
+Sample rate: one RCF per `feedback_ms` (50 ms) today, about 20 a second;
+one per video frame (~60 a second) with the slot.
+
+Counterparts:
+- **Not a perfect mirror.** The uplink comes from whichever GS card
+  `TxSelector` picked (3 dB margin, 2 s hold), possibly another antenna type
+  than the card receiving the video best, so multipath nulls differ between
+  directions. Use it for the onset of a deep fade (shadowing), not as a
+  level.
+- **Steps that are not fades:** a `TxSelector` card change moves the uplink
+  RSSI by the antennas' gain difference, and the drone's own width switch
+  moves it too (at 40/80 the wide IGI floor dulls its receiver: flight 0009
+  lost the uplink ~10 dB early). The baseline must reset on both. The drone
+  can see its own width; the GS card change would have to ride in the RCF
+  if it does not already.
+- **Fights with the GS ladder** if the brace is long or sticky; keep it
+  short, bounded, and released by the GS.
+- Unmeasured: whether the uplink drop leads the video loss by enough to
+  matter.
+
+**First build (data only, behind a switch):** log raw uplink RSSI/SNR per RC
+frame with a timestamp (and the drone's width) next to the existing link
+logs; replay against the GS-side loss on a bando and a range flight to read
+the lead time and the false triggers per minute. Then decide the thresholds.
+Added to the order of work beside the `MSP_ATTITUDE` log (section 6, item 4).

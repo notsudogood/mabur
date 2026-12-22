@@ -92,14 +92,38 @@ So the "not quite an SDR" route is the one we are on. What is left to move:
    16.7 ms frame cadence.
 3. **MAC on the chip's own CPU** (the true RTOS analogue). wifi-sdr shows it is
    possible: no signature on the host firmware-download path, and custom
-   MIPS16e2 code runs on the 8822B/C/E CPU. It would give µs timing (slot
-   edges, an immediate NACK, a rate fallback without a host round trip).
+   MIPS16e2 code runs on the 8822B/C/E CPU, which can read RX SRAM, write TX
+   SRAM and read a µs counter (0x568). No one has had that CPU send or resend
+   a frame. The payoff is small:
+   - **Slot edges:** the MAC hardware already holds TX at TBTT, and host
+     submit-to-air is ~16 µs RMS floor (devourer `docs/scheduled-mac.md`);
+     its ~2 ms p99 tail is CSMA deferral, which drone CCA off removes. Our
+     slots are multi-ms.
+   - **NACK:** not faster. The GS sends it; its delay is GS-side detection
+     (settle 4-24 ms) plus uplink airtime, decided by mabur on the GS host.
+   - **Rate fallback:** the drone broadcasts, so its chip has no per-frame
+     ACK, hence no loss signal of its own; the decision needs GS feedback,
+     which crosses the air anyway. Skipping the USB hop saves ~1-2 ms of a
+     loop of tens of ms.
+   - **802.11 ACK:** a new MAC does not fix its costs. The ACK is sent by MAC
+     hardware 16 µs after the frame (far too fast for this CPU), its wait is
+     an 8-bit µs hardware register (~30 km ceiling), only one GS card can
+     answer, and it is blind to FEC (`2026-10-05-fec-nack-spike.md`).
+     ACK without those costs is a delayed, selective request from the GS
+     host: mabur's NACK.
+
    Against it: it replaces or must patch the vendor firmware, losing what that
    firmware does for us (the coex handshake sustained 5 GHz TX on Jaguar3
    depends on today, with no knowledge of how a replaced firmware behaves;
    TX reports via C2H; the firmware hop); on the 8822C/E most code sits in EMEM
    and reset/exceptions belong to mask ROM, so patching is reverse-engineering
-   work. Only worth it if a benched TDMA slot shows host timing is the limit.
+   work. Not worth starting unless a benched TDMA slot shows host timing is
+   the limit.
+
+   *Corrected the same day:* the first version said an on-chip MAC "would
+   give µs timing (slot edges, an immediate NACK, a rate fallback without a
+   host round trip)". The first is not needed, the second is wrong (the
+   NACK's delay is on the GS), the third saves only the USB hop.
 
 **What we cannot match:** the 802.11 PHY itself. The preamble and training
 sequence are fixed, the lowest mode is MCS0 BPSK 1/2 (no lower code rates

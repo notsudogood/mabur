@@ -3,6 +3,12 @@
 What the operator has agreed goes into the next GS (and drone) build, in
 order. Each item names its evidence. Remove an item when it ships.
 
+**d23 (agreed 2026-12-22).** Drone only, no wire change: pairs with whatever d22 pairs with.
+
+| Change | Why | Counterpart |
+|---|---|---|
+| Drone: `[uplink_log]` writes every CRC-clean RC frame's per-chain RSSI/SNR, RCF seq and commanded rung to `uplink-NNNN.log` on the SD card (off in code and bundle; `enable = true` to log) | the drone-side fade-sensing idea (`docs/findings/2026-12-13-link-plan-tdma-polarisation-fades.md`, addendum 2026-12-22) needs raw per-frame uplink samples to replay against GS-side loss; today maburd keeps only a slow EMA for telemetry | data only, nothing acts on it. Host tests only (`test_uplink_log`); not cross-built or run on a drone here. Needs a card in the drone; a new file per maburd start; ~3 KB/s at one RCF per video frame |
+
 **gs27 (agreed 2026-12-06).** GS only.
 
 | Change | Why | Counterpart |

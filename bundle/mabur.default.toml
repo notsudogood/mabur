@@ -246,3 +246,14 @@ air_pct = 5       # re-send budget, % of the rung's delivered capacity
 burst_ms = 20     # first-answer burst: this much air of re-sends at the current rung
 queue = "vo"      # "vo": re-sends jump ahead of video already inside the radio; "video": wait behind it
 enh = true        # also keep and re-send the in-between frame layer (the GS asks with [link.nack] enh)
+
+[uplink_log]
+# Per-frame uplink log on the drone's microSD card: every RC frame heard from
+# the ground station, with its signal strength per antenna, in
+# uplink-NNNN.log next to the recordings. For replaying whether the drone can
+# see a fade before the ground station tells it. Data only, changes nothing
+# on the link. Pull the file before the next flight; a new one starts at
+# every maburd start.
+enable = false              # true to log
+dir    = "/mnt/mmcblk0p1"   # where the card is auto-mounted; nothing is written while it is not
+max_mb = 64                 # stop the file at this size (~6 h at one RC frame per video frame)

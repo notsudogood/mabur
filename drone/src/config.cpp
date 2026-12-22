@@ -706,6 +706,17 @@ void parse_record(const Value& j, RecordCfg& r) {
     fail("record.min_free_mb", "must be in [0,1000000]");
 }
 
+void parse_uplink_log(const Value& j, UplinkLogCfg& u) {
+  check_known_keys(j, {"enable", "dir", "max_mb"}, "uplink_log");
+  assign_if_present(j, "enable", u.enable, "uplink_log");
+  assign_if_present(j, "dir", u.dir, "uplink_log");
+  assign_if_present(j, "max_mb", u.max_mb, "uplink_log");
+  if (u.dir.empty() || u.dir[0] != '/') fail("uplink_log.dir", "must be an absolute path");
+  // Matched against /proc/mounts' mount point, which never ends in '/'.
+  while (u.dir.size() > 1 && u.dir.back() == '/') u.dir.pop_back();
+  if (u.max_mb < 1 || u.max_mb > 4000) fail("uplink_log.max_mb", "must be in [1,4000]");
+}
+
 // [genlock] is retired (2026-10-18): the GS phase lock steers the sensor
 // through the RCF, on the boot trim, with no drone switch. An old file that
 // still carries the section loads, with one line saying it does nothing.
@@ -808,8 +819,8 @@ Config load_config(const std::string& path, std::vector<std::string>* defaulted)
 
   static const char* kSections[] = {"radio", "fec", "encoder", "venc",
                                     "link", "msp", "ampdu", "air_clock", "low_power", "record",
-                                    "nack"};
-  check_known_keys(j, {"radio", "fec", "encoder", "venc", "link", "msp", "ampdu", "air_clock", "low_power", "record", "genlock", "nack"}, "");
+                                    "nack", "uplink_log"};
+  check_known_keys(j, {"radio", "fec", "encoder", "venc", "link", "msp", "ampdu", "air_clock", "low_power", "record", "genlock", "nack", "uplink_log"}, "");
 
   // A whole missing section means none of its keys are visited below, so
   // report the section itself. Dropping a [table] while hand-transcribing is
@@ -833,6 +844,7 @@ Config load_config(const std::string& path, std::vector<std::string>* defaulted)
   if (j.contains("record")) parse_record(j.at("record"), cfg.record);
   if (j.contains("genlock")) note_genlock_retired();
   if (j.contains("nack")) parse_nack(j.at("nack"), cfg.nack);
+  if (j.contains("uplink_log")) parse_uplink_log(j.at("uplink_log"), cfg.uplink_log);
 
   // Cross-section checks, only when the mode is on: a disabled mode's
   // values are irrelevant and the minimal configs the tests load (msp off,

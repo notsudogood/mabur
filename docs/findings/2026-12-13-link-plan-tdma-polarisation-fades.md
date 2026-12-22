@@ -272,3 +272,6 @@ frame with a timestamp (and the drone's width) next to the existing link
 logs; replay against the GS-side loss on a bando and a range flight to read
 the lead time and the false triggers per minute. Then decide the thresholds.
 Added to the order of work beside the `MSP_ATTITUDE` log (section 6, item 4).
+
+*Built 2026-12-22:* `[uplink_log]` in maburd (off by default; format in
+`docs/observability.md` "Drone uplink log"). Not yet flown.

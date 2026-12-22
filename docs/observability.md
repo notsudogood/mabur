@@ -1198,6 +1198,37 @@ trim's own rate); `rc: low_power ENTER/EXIT` lines mark transitions,
 the phase lock's first offset, clamps and refusals) and the 5 s
 `frame_ring:` line (below).
 
+## Drone uplink log (`uplinklog 1`, `[uplink_log]`)
+
+Off by default. With `enable = true` maburd writes one line for every
+CRC-clean RC frame it hears from the GS to `uplink-NNNN.log` on the drone's
+microSD card (`dir`, the card's mount point; nothing is written while it is
+not mounted, and a new file starts at every maburd start). It exists to
+replay drone-side fade sensing
+(`docs/findings/2026-12-13-link-plan-tdma-polarisation-fades.md`, addendum
+2026-12-22); nothing on the link reads it. Format and threading:
+`drone/src/uplink_log.h`.
+
+```
+uplinklog 1 dir=/mnt/mmcblk0p1 max_mb=64
+U <t_us> <type> <seq> <prof> <rssi_a> <rssi_b> <snr_a> <snr_b> <rate> <bw> <tuned_w> <ch>
+D <t_us> <dropped_total>
+X <t_us> cap
+```
+
+- `t_us`: the drone's steady clock from the first line. To line it up with
+  the GS session, match the RCF `prof` edges (the rung the GS commands)
+  against `ctl.log`'s `E` lines.
+- `seq`/`prof` are the RCF's own; `-` for other frame types. Gaps in `seq`
+  are RCFs the drone did not hear (or heard with a bad FCS).
+- `rssi_*`/`snr_*` are the frame's per-chain PHY values (devourer
+  `RxAtrib`), `rate`/`bw` its own rate and width, `tuned_w`/`ch` the
+  drone radio's width and channel then. A width change moves the RSSI on
+  its own (the wide IGI floor), and so does a GS TX-card change
+  (`TxSelector`), which this log cannot see.
+- Synced to the card every 2 s, so a power cut loses up to that much; at
+  `max_mb` the file ends with `X`.
+
 ## Frame loss inside the drone ("wire clean" ≠ no frame loss)
 
 Frames can vanish INSIDE the drone — between the encoder and maburd's ring

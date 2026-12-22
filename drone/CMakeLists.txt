@@ -8,6 +8,7 @@ add_library(mabur_drone_core STATIC
   src/msp_serial.cpp
   src/telemetry.cpp
   src/vtx_recorder.cpp
+  src/uplink_log.cpp
   src/cal_apply.cpp
   src/cal_sweep.cpp
   src/camera_switch.cpp

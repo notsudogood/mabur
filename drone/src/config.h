@@ -410,6 +410,15 @@ struct RecordCfg {
   bool low_priority = true;
 };
 
+// Per-frame uplink log (drone/src/uplink_log.h): every CRC-clean RC frame's
+// RSSI/SNR written to the SD card, for replaying drone-side fade sensing.
+// Data only; off unless enabled.
+struct UplinkLogCfg {
+  bool enable = false;
+  std::string dir = "/mnt/mmcblk0p1";  // written only while this is a mount point
+  int max_mb = 64;                     // stop the file at this size
+};
+
 // Software NACK (fec-nack): how long the drone keeps recently sent base-layer
 // source envelopes for re-sending, and the air budget a GS's T_NACK requests
 // may spend.
@@ -439,6 +448,7 @@ struct Config {
   LowPowerCfg low_power;
   RecordCfg record;
   NackDroneCfg nack;
+  UplinkLogCfg uplink_log;
   std::array<UepLayerCfg, 2> uep_layers() const;
 };
 

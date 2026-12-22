@@ -77,6 +77,7 @@
 #include "rc_agent.h"
 #include "mi_ready.h"
 #include "telemetry.h"
+#include "uplink_log.h"
 #include "peak_rate.h"
 #include "vtx_recorder.h"
 #include "width_hold.h"
@@ -2154,6 +2155,14 @@ int run_real_mode(const Config& cfg, uint8_t start_ch, const std::string& cfg_pa
   // frames, read by the agent thread's 1 Hz telemetry collector. Thread-safe
   // per UplinkTrack's own mutex.
   UplinkTrack uplink_track;
+  // [uplink_log]: the same frames, one line each, to the SD card (data only).
+  std::unique_ptr<mabur::UplinkLog> uplink_log;
+  if (cfg.uplink_log.enable) {
+    uplink_log = std::make_unique<mabur::UplinkLog>(cfg.uplink_log);
+    uplink_log->start_thread();
+    std::fprintf(stderr, "maburd: uplink_log on, dir %s, max_mb %d\n", cfg.uplink_log.dir.c_str(),
+                 cfg.uplink_log.max_mb);
+  }
 
   // The calibration ladder gate lives on the agent thread (RealActuator::
   // apply_op) -- wire it up now that cal_active exists.
@@ -2227,6 +2236,29 @@ int run_real_mode(const Config& cfg, uint8_t start_ch, const std::string& cfg_pa
       // attrib (rssi/snr) is not a trustworthy sample.
       if (!pkt.RxAtrib.crc_err) {
         uplink_track.on_rc_frame(pkt.RxAtrib.rssi, pkt.RxAtrib.snr);
+        if (uplink_log) {
+          mabur::UplinkSample us;
+          us.t_us = static_cast<uint64_t>(std::chrono::duration_cast<std::chrono::microseconds>(
+                                              std::chrono::steady_clock::now().time_since_epoch())
+                                              .count());
+          us.type = static_cast<uint8_t>(rc_type);
+          if (rc_type == rc::T_RCF) {
+            if (const auto r = rc::parse_rcf(body, body_len)) {
+              us.rcf = true;
+              us.seq = r->seq;
+              us.prof = r->profile;
+            }
+          }
+          us.rssi[0] = pkt.RxAtrib.rssi[0];
+          us.rssi[1] = pkt.RxAtrib.rssi[1];
+          us.snr[0] = pkt.RxAtrib.snr[0];
+          us.snr[1] = pkt.RxAtrib.snr[1];
+          us.rate = pkt.RxAtrib.data_rate;
+          us.bw = pkt.RxAtrib.bw;
+          us.tuned_w = actuator.width_live.load(std::memory_order_relaxed);
+          us.ch = actuator.ch_live.load(std::memory_order_relaxed);
+          uplink_log->push(us);
+        }
         rx_own_frames.fetch_add(1, std::memory_order_relaxed);
       }
     } else if (!pkt.RxAtrib.crc_err) {

@@ -275,3 +275,47 @@ Added to the order of work beside the `MSP_ATTITUDE` log (section 6, item 4).
 
 *Built 2026-12-22:* `[uplink_log]` in maburd (off by default; format in
 `docs/observability.md` "Drone uplink log"). Not yet flown.
+
+## Addendum 2026-12-22 (2): a hidden per-frame quality metric, and GS-side firmware
+
+**To look at: a quality metric that warns before frames fail.** Today each
+GS card gives, per frame, per-chain RSSI/SNR/EVM, CFO and the FCS verdict.
+FCS is pass/fail, so it says nothing until frames are already lost, and EVM
+was rejected as a fade input (it tracks TX distortion per MCS,
+`2026-08-10-evm-sweep.md`). The AR8030 grades each frame with its own LDPC
+decoder's result (`2026-12-13-fpvos-link-adaptation.md`). If the 8822E has
+something similar (an LDPC iteration count, a decoder margin, a per-frame
+noise or AGC figure), it would show a fade building while frames still pass,
+on every card, and could weight cross-card combining (backlog item 19) and
+the uplink TX-card choice.
+
+Where to look, host-side first (no firmware needed to find it):
+1. **The other PHY-status pages.** Every frame carries a 32-byte PHY-status
+   report; devourer pins page 1 (`0x8C0[25:22]=1`) and parses only its
+   power/EVM/SNR/CFO bytes (`src/jaguar3/FrameParserJaguar3.h`). Pages 2-6
+   put other fields at the same offsets (layouts in the vendor
+   `phydm_phystatus.h`, not yet read for this). Dump every byte of each page
+   per frame.
+2. **BB counter registers** that move with decode errors (CRC/LDPC/FA
+   counters beyond the FA/CCA ones devourer already reads), polled every
+   few ms.
+3. **Method:** an attenuation sweep down through the MCS cliff, logging those
+   bytes and counters beside the FCS verdict; keep only a field that moves
+   *before* the FCS failures start, at more than one MCS and width.
+
+Firmware only matters if such a figure exists but only inside the chip
+(not in the PHY status or a host-readable register). Nothing is known yet;
+it may not exist.
+
+**GS-side firmware: little to gain for making the two cards work together.**
+The two cards are separate chips on separate USB links with separate clocks;
+neither firmware can see the other card, so all combining has to happen on
+the GS host, as it does today (best copy per sub-block, and item 19).
+- Signal-level combining across the cards (MRC) needs both cards' raw
+  samples on one clock: not possible on these chips, firmware or not.
+- Both cards sending the same uplink frame at once would interfere (separate
+  oscillators, CFO); one card's two chains already send STBC.
+- Per-card firmware could at most hand the host better per-frame
+  information (the metric above), which is the same research item.
+- The uplink slot timing, TSF mapping and fast hops already run on the host
+  or through existing firmware commands (the H2C channel switch).

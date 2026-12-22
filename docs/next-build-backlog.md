@@ -932,6 +932,45 @@ picked up: an RTL8731BU, an independent known-good receiver (8812AU or
 the receiver's decoded coding (`rx.txhit` ldpc) and delivery against BCC at
 MCS0-7. Not scheduled.
 
+## 19. GS: combine corrupt copies of a sub-block across cards (agreed 2026-12-22, later)
+
+What is there today: maburgs keeps CRC-failed bodies (`rx.keep_corrupted`),
+and `UepDecoder` feeds every sub-block whose own CRC16 passes into the one
+sliding-window decoder, from whichever card heard it
+(`common/src/uep_decoder.cpp`). So a sub-block that is good on any card is
+already used: selection combining per sub-block. What is lost is a sub-block
+that is bad on **every** card.
+
+The change: hold a CRC-failed sub-block briefly (both cards hear the same
+frame within µs) and try to rebuild it from the copies:
+
+1. **3 or more copies** (a third GS card, or a relay): bitwise majority,
+   then the CRC16. One try per sub-block.
+2. **2 copies:** where they differ in at most N bits, try the 2^N
+   combinations against the CRC16.
+
+Evidence: none measured. `docs/findings/2026-12-22-wifi-sdr-and-fixed-phy-mac.md`
+§2 names it as the cheapest software-only gain left on the RTL8812EU. It needs
+decorrelated cards (spaced apart, or different antennas), or both copies carry
+the same errors.
+
+Counterpart: CRC16 accepts a wrong sub-block with probability ~1/65536 per
+try, and a wrong symbol fed to the FEC decoder corrupts its output, so the
+2-copy search needs a small cap on N (and its false-accept rate stated) or a
+second check. Holding the copy adds per-sub-block memory and CPU on the GS
+core thread. The gain may be small if both cards usually fail on the same
+sub-blocks.
+
+Steps:
+1. **Data only.** Log, per sub-block, which cards heard it and which had it
+   good; count the sub-blocks bad on every card that heard them, and the
+   bits that differ between copies. That count is the ceiling of the gain.
+   Replay over flight logs.
+2. Only if that ceiling is worth it: the 3-copy vote behind a switch, then
+   the 2-copy search with a capped N.
+3. Bench: two and three spaced cards, at the bottom rungs, delivered video
+   with the switch on vs off.
+
 ## Proposed, not yet agreed
 
 Gaps found while building gs8 / d8. Ask before scheduling.

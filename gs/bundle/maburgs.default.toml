@@ -375,6 +375,17 @@ dir           = "/media/dvr/log"
 ctl_period_ms = 50            # link-state log interval
 rung_period_s = 10            # per-rung summary log interval
 
+# EXPERIMENT (claude/physts-hunt-experiment, docs/physts-hunt.md): log every
+# card's raw per-frame PHY-status report to physts.log in the debug-log
+# session folder (needs [debug_log] enable = true), with one card switched to
+# another report page. That card's SNR/EVM is held from its last page-1/4
+# frame, so on a static page 2/3/5 it freezes. ~10 MB per card per minute.
+[physts_hunt]
+enable = false
+card   = 1               # the card that switches page; the others stay on page 1
+page   = "auto:0x1e"     # "N" = one page (1-5), "auto:<bitmap>" = rotate (0x1e = pages 1-4)
+max_mb = 1024            # stop logging past this many MB per run
+
 # In-flight channel hop (docs/inflight-channel-hop.md): when the current
 # channel goes bad, move the link to a cleaner member of the set; the spare
 # card keeps "scouting" the other members in the background to rank them.

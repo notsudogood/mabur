@@ -172,7 +172,7 @@ Config load_config(const std::string& path, std::vector<std::string>* defaulted,
   } clear_on_exit;
 
   check_keys(j, "", {"radio", "fec", "link", "video", "msp", "stats", "au_ring",
-                     "debug_log", "hop"});
+                     "debug_log", "hop", "physts_hunt"});
   // Same reason as the drone's: a missing section visits none of its keys.
   // Kept in the exact order of the check_keys list above -- if they drift a
   // section goes silently unreported.
@@ -839,7 +839,30 @@ Config load_config(const std::string& path, std::vector<std::string>* defaulted,
     c.debug_log.rung_period_s = static_cast<int>(
         get_int(r, "rung_period_s", 10, 1, 600, "debug_log"));
   }
+
+  if (j.contains("physts_hunt")) {
+    const Value& r = j["physts_hunt"];
+    check_keys(r, "physts_hunt", {"enable", "card", "page", "max_mb"});
+    c.physts_hunt.enable = get_bool(r, "enable", c.physts_hunt.enable, "physts_hunt");
+    c.physts_hunt.card = static_cast<int>(get_int(r, "card", 1, 0, 7, "physts_hunt"));
+    c.physts_hunt.page = get_str(r, "page", "auto:0x1e", "physts_hunt");
+    if (!physts_page_ok(c.physts_hunt.page))
+      fail("physts_hunt.page", "want \"N\" (0..15) or \"auto:<bitmap>\" (1..255)");
+    c.physts_hunt.max_mb =
+        static_cast<int>(get_int(r, "max_mb", 1024, 1, 16000, "physts_hunt"));
+  }
   return c;
+}
+
+bool physts_page_ok(const std::string& s) {
+  const char* p = s.c_str();
+  char* end = nullptr;
+  if (s.rfind("auto:", 0) == 0) {
+    const unsigned long v = std::strtoul(p + 5, &end, 0);
+    return end != p + 5 && *end == '\0' && v >= 1 && v <= 255;
+  }
+  const unsigned long v = std::strtoul(p, &end, 10);
+  return end != p && *end == '\0' && v <= 15;
 }
 
 }  // namespace maburgs

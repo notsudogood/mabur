@@ -6,6 +6,7 @@
 
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <cstdlib>
 #include <memory>
 
@@ -106,6 +107,7 @@ bool RadioFrontend::open_and_start() {
   // frames past the SA filter; the aggregator counts them (crc_fail) and
   // keeps them out of the seq walk; UepDecoder::add_body salvages.
   dev_cfg.rx.keep_corrupted = true;
+  if (!cfg_.physts_page.empty()) dev_cfg.rx.physts_page = cfg_.physts_page;
   // Absolute idle floor (jgr3-nhm-abs-floor): only the with_nhm=true read
   // pays for it (the scout's dwell read and the one-off caps read). The
   // 1 Hz A record uses with_nhm=false and must stay a handful of register
@@ -216,6 +218,8 @@ void RadioFrontend::on_packet(const Packet& pkt) {
   meta.physt = a.physt;
   meta.tsfl = a.tsfl;
   meta.bw = a.bw;
+  if (!cfg_.physts_page.empty())
+    physts_hold(a.physts_raw, a.physts_raw_len, physts_hold_, meta.snr, meta.evm);
   mabur::node::RxBody m;
   const RxVerdict v = fill_rx_body(pkt.Data.data(), pkt.Data.size(), meta, m);
   if (v == RxVerdict::Short) return;
@@ -227,6 +231,19 @@ void RadioFrontend::on_packet(const Packet& pkt) {
     return;
   }
   const uint64_t now = mono_us_now();
+  if (cfg_.physts_log != nullptr && a.physts_raw != nullptr && a.physts_raw_len > 0) {
+    PhystsSample ps;
+    ps.t_us = now;
+    ps.card = cfg_.card_id;
+    ps.crc = a.crc_err ? 1 : 0;
+    ps.rate = a.data_rate;
+    ps.bw = a.bw;
+    ps.len = static_cast<uint16_t>(pkt.Data.size() > 0xFFFF ? 0xFFFF : pkt.Data.size());
+    ps.ch = rx_channel_.load(std::memory_order_acquire);
+    ps.raw_len = a.physts_raw_len > 32 ? 32 : a.physts_raw_len;
+    std::memcpy(ps.raw, a.physts_raw, ps.raw_len);
+    cfg_.physts_log->push(ps);
+  }
   if (!a.crc_err) {
     own_.fetch_add(1, std::memory_order_relaxed);
     // Own airtime, CRC-good own frames only.

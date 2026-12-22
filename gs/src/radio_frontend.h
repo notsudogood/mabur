@@ -19,6 +19,7 @@
 #include "link_card.h"
 #include "logger.h"
 #include "own_air.h"
+#include "physts_log.h"
 #include "scout_radio.h"
 #include "usb_late.h"
 
@@ -78,6 +79,13 @@ class RadioFrontend : public LinkCard {
     bool lean_verify = true;
     bool spur_ext = false;    // radio.spur_ext: devourer's 5880 MHz notch (8822E)
     int switch_rt_prio = 0;   // radio.switch_rt_prio (mabur/rt_boost.h)
+    // [physts_hunt] (experiment): non-empty = this card reports this
+    // PHY-status page (devourer rx.physts_page) and holds its SNR/EVM
+    // across other pages (physts_log.h PhyHold). physts_log non-null = push
+    // every drone frame's raw report there (every card, the hunt card or
+    // not). The log outlives the card.
+    std::string physts_page;
+    PhystsLog* physts_log = nullptr;
   };
 
   RadioFrontend(Cfg cfg, BodyQueue& out);
@@ -152,6 +160,7 @@ class RadioFrontend : public LinkCard {
   uint64_t rp_host_hist_[kPaceBuckets] = {};
   uint64_t rp_last_report_us_ = 0;
 
+  PhyHold physts_hold_;  // RX thread only
   Cfg cfg_;
   BodyQueue& out_;
   std::shared_ptr<Logger> logger_;

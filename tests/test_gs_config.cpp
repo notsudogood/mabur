@@ -853,6 +853,36 @@ TEST(code_defaults_match_the_bundle) {
   CHECK(bundle_parity::mismatches(defaulted, bundle, known).empty());
 }
 
+TEST(physts_hunt_defaults_and_values) {
+  auto c = maburgs::load_config(write_tmp(""));
+  CHECK(!c.physts_hunt.enable);
+  CHECK(c.physts_hunt.card == 1);
+  CHECK(c.physts_hunt.page == "auto:0x1e");
+  CHECK(c.physts_hunt.max_mb == 1024);
+  c = maburgs::load_config(write_tmp(
+      "[physts_hunt]\nenable = true\ncard = 0\npage = \"4\"\nmax_mb = 200\n"));
+  CHECK(c.physts_hunt.enable);
+  CHECK(c.physts_hunt.card == 0);
+  CHECK(c.physts_hunt.page == "4");
+  CHECK(c.physts_hunt.max_mb == 200);
+}
+
+TEST(physts_hunt_rejects_a_bad_page) {
+  for (const char* bad : {"16", "x", "auto:0", "auto:0x100", "auto:", ""}) {
+    bool threw = false;
+    try {
+      maburgs::load_config(write_tmp(std::string("[physts_hunt]\npage = \"") + bad + "\"\n"));
+    } catch (const std::runtime_error& e) {
+      threw = std::string(e.what()).find("physts_hunt.page") != std::string::npos;
+    }
+    CHECK(threw);
+  }
+  CHECK(maburgs::physts_page_ok("0"));
+  CHECK(maburgs::physts_page_ok("15"));
+  CHECK(maburgs::physts_page_ok("auto:30"));
+  CHECK(maburgs::physts_page_ok("auto:0xff"));
+}
+
 MTEST_MAIN
 
 TEST(gs_config_rejects_static_offset_qdb) {

@@ -76,6 +76,7 @@
 #include "rtt_estimator.h"
 #include "uplink_delivery.h"
 #include "link_card.h"
+#include "physts_log.h"
 #include "radio_frontend.h"
 #include "remote_card.h"
 #include "rf_labels.h"
@@ -288,6 +289,17 @@ static int run_radio(const maburgs::Config& cfg) {
                    w.c_str());
   }
 
+  // [physts_hunt] (experiment): built before the cards so it outlives
+  // them; armed with the debug-log session directory once that exists.
+  std::optional<maburgs::PhystsLog> physts_log;
+  if (cfg.physts_hunt.enable) {
+    physts_log.emplace(cfg.physts_hunt.card, cfg.physts_hunt.page, cfg.physts_hunt.max_mb);
+    std::fprintf(stderr,
+                 "physts_hunt: EXPERIMENT on -- card %d reports PHY-status page %s, every "
+                 "card's raw reports go to physts.log\n",
+                 cfg.physts_hunt.card, cfg.physts_hunt.page.c_str());
+  }
+
   // Roster: USB cards first (0..n_usb-1, possibly none), then radio.relays
   // in config order (a relay-only GS is supported).
   const int n_usb = cfg.radio.auto_scan ? static_cast<int>(scanned.size())
@@ -331,6 +343,10 @@ static int run_radio(const maburgs::Config& cfg) {
     fc.lean_verify = cfg.radio.lean_verify;
     fc.spur_ext = cfg.radio.spur_ext;
     fc.switch_rt_prio = cfg.radio.switch_rt_prio;
+    if (physts_log) {
+      fc.physts_log = &*physts_log;
+      if (i == cfg.physts_hunt.card) fc.physts_page = cfg.physts_hunt.page;
+    }
     for (size_t s = 0; s < 2; ++s)
       fc.sbi_block_payload[s] = mabur::UepDecoder::block_payload(cfg.uep_layers()[s]);
     fronts.push_back(std::make_unique<maburgs::RadioFrontend>(fc, queue));
@@ -433,6 +449,20 @@ static int run_radio(const maburgs::Config& cfg) {
     log_writer.emplace();
     std::fprintf(stderr, "debug-log: session %s%s\n", debug.dir().c_str(),
                  debug.rejoined() ? " (rejoined)" : "");
+  }
+  if (physts_log) {
+    if (debug.ok()) {
+      physts_log->set_dir(debug.dir());
+      physts_log->start_thread();
+    } else {
+      std::fprintf(stderr,
+                   "physts_hunt: WARNING debug_log is off or its directory unusable -- "
+                   "nothing is logged (the hunt card still reports page %s)\n",
+                   cfg.physts_hunt.page.c_str());
+    }
+    if (cfg.physts_hunt.card >= n_usb)
+      std::fprintf(stderr, "physts_hunt: WARNING card %d is not a USB card here (%d found)\n",
+                   cfg.physts_hunt.card, n_usb);
   }
   // cal.log (callog 3): TX-power calibration's raw per-cell record. Unlike
   // ctl.log/probe.log/au.log below, this uses its own private LogWriter

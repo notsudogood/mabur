@@ -429,6 +429,22 @@ struct DebugLogCfg {
   int rung_period_s = 10;    // ctl.log R lines (the per-rung store snapshot)
 };
 
+/// PHY-status hunt (experiment, docs/physts-hunt.md): log every card's raw
+/// per-frame Jaguar3 PHY-status report to physts.log in the debug-log
+/// session directory, with card `card` switched to report page `page`
+/// (devourer DEVOURER_RX_PHYSTS_PAGE grammar: "N" or "auto:<bitmap>").
+/// Needs debug_log.enable. Default OFF.
+struct PhystsHuntCfg {
+  bool enable = false;
+  int card = 1;
+  std::string page = "auto:0x1e";
+  int max_mb = 1024;
+};
+
+/// devourer's page grammar, checked here so a typo fails at load, not
+/// silently at RX-loop start: "0".."15" or "auto:<1..255>" (decimal or 0x).
+bool physts_page_ok(const std::string& s);
+
 /// Ground station configuration: radio, FEC, link, video reassembly, AU ring, MSP OSD.
 struct Config {
   RadioCfg radio;
@@ -440,6 +456,7 @@ struct Config {
   AuRingOutCfg au_ring;
   DebugLogCfg debug_log;
   HopCfg hop;
+  PhystsHuntCfg physts_hunt;
 
   /// Builds decoder configuration with per-stream RS and UEP overhead
   /// (2 streams since the airtime-balance-uep fold-in).
